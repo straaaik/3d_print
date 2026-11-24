@@ -193,7 +193,7 @@ test('переход с главного хаба в рабочую област
   await expect(page.getByTestId('pixel-curtain')).toHaveCount(0);
 });
 
-test('переход между рабочими вкладками выполняет анимацию LOADING внутри блока без склейки окна', async ({ page }) => {
+test('переход между рабочими вкладками выполняет анимацию LOADING внутри блока без склейки окна', async ({ page }, testInfo) => {
   await page.goto('/calculator');
   await ready(page);
 
@@ -231,7 +231,7 @@ test('переход между рабочими вкладками выполн
   await page.getByRole('link', { name: /Статистика/ }).click();
   const overlay = page.locator('[data-testid="page-loading-overlay"]');
   await expect(overlay).toBeVisible();
-  await page.screenshot({ path: 'C:/Users/Igor/.gemini/antigravity/brain/d4405342-303e-4b7a-89df-2b638c717f62/scratch/in_block_transition.png' });
+  await page.screenshot({ path: testInfo.outputPath('in-block-transition.png') });
   hold = false;
 
   await expect(page).toHaveURL('/stats');

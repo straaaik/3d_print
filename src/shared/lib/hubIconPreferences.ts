@@ -47,7 +47,7 @@ export function parseHubIconStyle(raw: string | null): HubIconStyle {
 
 export function getHubIconSrc(sectionId: string, style: HubIconStyle = 'cyber'): string {
   const safeStyle: HubIconStyle = HUB_ICON_STYLES.some((s) => s.id === style) ? style : DEFAULT_HUB_ICON_STYLE;
-  return `/images/hub/${safeStyle}/${sectionId}.png`;
+  return `/images/hub/${safeStyle}/${sectionId}.webp`;
 }
 
 const listeners = new Set<() => void>();

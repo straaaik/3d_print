@@ -2,7 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCalculationDraft, addDraftItem, removeDraftItem, updateDraftForm, setDraftComparison,
   draftItemInputs, isCalculationDraft, emptyCalculatorForm, readCalculationDraft, writeCalculationDraft,
-  calculationDraftKey } from '../src/shared/lib/calculationDraft';
+  calculationDraftKey, calculatorFormSignature } from '../src/shared/lib/calculationDraft';
+
+test('labor accounting survives draft serialization and old drafts remain valid', () => {
+  const form = { ...emptyCalculatorForm(), laborMode: 'cost_no_markup' as const, isOwnerLabor: true };
+  const draft = createCalculationDraft('alice', form);
+  const loaded = JSON.parse(JSON.stringify(draft));
+  assert.equal(isCalculationDraft(loaded, 'alice'), true);
+  assert.equal(draftItemInputs(loaded.items[0].form, [], [], null).isOwnerLabor, false);
+  assert.equal(isCalculationDraft(createCalculationDraft('alice', emptyCalculatorForm()), 'alice'), true);
+  loaded.items[0].form.laborMode = 'unknown';
+  assert.equal(isCalculationDraft(loaded, 'alice'), false);
+});
 
 let serial = 0;
 const id = () => `draft-${++serial}`;
@@ -46,6 +57,29 @@ test('draft serialization preserves zero override, input text and user scope', (
   assert.equal(isCalculationDraft(loaded, 'alice'), true);
   assert.equal(isCalculationDraft(loaded, 'bob'), false);
   assert.equal(isCalculationDraft({ ...draft, version: 2 }, 'alice'), false);
+});
+
+test('disabled adjustment controls retain their remembered value per item through serialization', () => {
+  let draft = createCalculationDraft('alice', emptyCalculatorForm(), id);
+  const first = draft.activeItemId;
+  draft = updateDraftForm(draft, first, { discountType: 'fixed', discountValue: '0',
+    discountControl: { enabled: false, remembered: { percent: 0, amount: 75 } },
+    urgencyControl: { enabled: true, remembered: { percent: 0, amount: 0 } } });
+  draft = addDraftItem(draft, id);
+  const loaded: unknown = JSON.parse(JSON.stringify(draft));
+  assert.ok(isCalculationDraft(loaded, 'alice'));
+  assert.deepEqual(loaded.items[0].form.discountControl, { enabled: false, remembered: { percent: 0, amount: 75 } });
+  assert.equal(loaded.items[1].form.discountControl, undefined);
+  assert.equal(draftItemInputs(loaded.items[0].form, [], [], null).discountAmount, 0);
+  loaded.items[0].form.discountControl!.remembered.amount = -1;
+  assert.equal(isCalculationDraft(loaded, 'alice'), false);
+});
+
+test('adjustment disclosure state does not mark a catalog product as changed', () => {
+  const form = emptyCalculatorForm();
+  const toggled = { ...form, discountControl: { enabled: true, remembered: { percent: 0, amount: 0 } } };
+  assert.equal(calculatorFormSignature(toggled), calculatorFormSignature(form));
+  assert.notEqual(calculatorFormSignature({ ...toggled, discountValue: '5' }), calculatorFormSignature(form));
 });
 
 test('active draft input resolves current resources, retains item discount and uses no project override', () => {

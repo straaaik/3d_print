@@ -27,6 +27,7 @@ export interface SettingsDraftSnapshot {
   defaultMarkup: string;
   defaultDefect: string;
   defaultUrgencyPercent: string;
+  defaultDiscountPercent?: string;
   enableMaterialDifficulty: boolean;
   materialMultipliers: Record<string, number>;
 }
@@ -48,6 +49,7 @@ export function isSettingsDraftEquivalent(draft: SettingsDraftSnapshot, settings
     && draft.isLaborPerUnitDefault === (settings.is_labor_per_unit_default ?? false)
     && !hasNumericSettingChanged(draft.defaultMarkup, settings.default_markup_percent ?? 100)
     && !hasNumericSettingChanged(draft.defaultDefect, settings.default_defect_percent ?? 5)
+    && !hasNumericSettingChanged(draft.defaultDiscountPercent ?? String(settings.default_discount_percent ?? 5), settings.default_discount_percent ?? 5)
     && !hasNumericSettingChanged(draft.defaultUrgencyPercent, settings.default_urgency_percent ?? 25)
     && draft.enableMaterialDifficulty === (settings.enable_material_difficulty ?? true)
     && Object.entries(savedMultipliers).every(([key, value]) => (draft.materialMultipliers[key] ?? 100) === value);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useSyncExternalStore } from 'react';
+import { getScopedStorageKey, getStorageScopeEventName } from './storageScope';
 
 export const RECEIPT_TEMPLATE_STORAGE_KEY = '3dlabs.receipt_template.v1';
 
@@ -77,15 +78,17 @@ export function parseReceiptTemplate(raw: string | null): ReceiptTemplate {
 }
 
 const listeners = new Set<() => void>();
-let memoryValue: string | null = null;
-let memoryOnly = false;
+const memoryOverlays = new Map<string, string>();
 
 function getSnapshot(): string | null {
-  if (memoryOnly) return memoryValue;
+  if (typeof window === 'undefined') return null;
+  const key = getScopedStorageKey(RECEIPT_TEMPLATE_STORAGE_KEY);
+  const memoryValue = memoryOverlays.get(key);
+  if (memoryValue !== undefined) return memoryValue;
   try {
-    return typeof window !== 'undefined' ? window.localStorage.getItem(RECEIPT_TEMPLATE_STORAGE_KEY) : null;
+    return window.localStorage.getItem(key);
   } catch {
-    return memoryValue;
+    return null;
   }
 }
 
@@ -97,34 +100,38 @@ function subscribe(listener: () => void) {
     };
   }
   const onStorage = (event: StorageEvent) => {
-    if (event.key === RECEIPT_TEMPLATE_STORAGE_KEY || event.key === null) {
-      memoryOnly = false;
+    const key = getScopedStorageKey(RECEIPT_TEMPLATE_STORAGE_KEY);
+    if (event.key === key || event.key === null) {
+      if (event.key === null) memoryOverlays.clear();
+      else memoryOverlays.delete(key);
       listener();
     }
   };
   window.addEventListener('storage', onStorage);
+  window.addEventListener(getStorageScopeEventName(), listener);
   return () => {
     listeners.delete(listener);
     window.removeEventListener('storage', onStorage);
+    window.removeEventListener(getStorageScopeEventName(), listener);
   };
 }
 
 const serverSnapshot = () => null;
 
 export function saveReceiptTemplate(template: ReceiptTemplate): boolean {
+  if (typeof window === 'undefined') return false;
+  const key = getScopedStorageKey(RECEIPT_TEMPLATE_STORAGE_KEY);
+  const raw = JSON.stringify(template);
+  let persisted = true;
   try {
-    const raw = JSON.stringify(template);
-    memoryValue = raw;
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(RECEIPT_TEMPLATE_STORAGE_KEY, raw);
-    }
-    listeners.forEach((l) => l());
-    return true;
+    window.localStorage.setItem(key, raw);
+    memoryOverlays.delete(key);
   } catch {
-    memoryOnly = true;
-    listeners.forEach((l) => l());
-    return false;
+    memoryOverlays.set(key, raw);
+    persisted = false;
   }
+  listeners.forEach((listener) => listener());
+  return persisted;
 }
 
 export function resetReceiptTemplate(): boolean {

@@ -1,6 +1,7 @@
 import type { Filament, Printer, SavedCalculation, Settings } from '../types';
 import type { FoundationState, ProductionRecipe, RecipeMaterial } from '../types/foundation';
 import { calculatePrintCost } from './formulas';
+import { snapshotCatalogPart } from './productCalculation';
 
 /** Rebuild production cost from current resources without mutating the product's retail snapshot. */
 export function createProductionRecipe(product: SavedCalculation, state: FoundationState,
@@ -9,9 +10,10 @@ export function createProductionRecipe(product: SavedCalculation, state: Foundat
   if (ancestors.has(product.id)) throw new Error('В составе товара обнаружена циклическая ссылка.');
   const visited = new Set(ancestors).add(product.id);
   const materials: RecipeMaterial[] = [];
+  const productSnapshot = structuredClone(product);
   let nonMaterial = 0;
   if (product.type === 'assembly') {
-    for (const part of product.assembly_parts ?? []) {
+    productSnapshot.assembly_parts = (productSnapshot.assembly_parts ?? []).map(part => {
       const units = part.quantity;
       if (!Number.isSafeInteger(units) || units <= 0) throw new Error('Некорректное количество деталей в сборке.');
       const source = products.find(item => item.id === part.product_id);
@@ -21,7 +23,8 @@ export function createProductionRecipe(product: SavedCalculation, state: Foundat
       const recipe = createProductionRecipe(component, state, products, filaments, printers, settings, visited);
       materials.push(...recipe.materials.map(material => ({ ...material, grams_per_unit: material.grams_per_unit * units })));
       nonMaterial += recipe.non_material_unit_cost * units;
-    }
+      return source && source.type !== 'assembly' ? { ...part, ...snapshotCatalogPart(source) } : part;
+    });
     for (const item of [...(product.assembly_hardware ?? []), ...(product.assembly_electronics ?? [])]) {
       nonMaterial += item.quantity * item.cost_per_unit;
     }
@@ -46,5 +49,5 @@ export function createProductionRecipe(product: SavedCalculation, state: Foundat
     nonMaterial = Math.max(0, result.totalBaseCost - result.materialCost) / quantity;
   }
   if (!Number.isFinite(nonMaterial) || nonMaterial < 0) throw new Error('Некорректная производственная себестоимость.');
-  return { version: 1, materials, non_material_unit_cost: nonMaterial, product_snapshot: structuredClone(product) };
+  return { version: 1, materials, non_material_unit_cost: nonMaterial, product_snapshot: productSnapshot };
 }

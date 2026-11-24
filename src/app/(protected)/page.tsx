@@ -18,7 +18,6 @@ interface HubSection {
   label: string;
   code: string;
   href: string;
-  image: string;
   floatDuration: number;
   floatDelay: number;
   floatOffset: number;
@@ -30,7 +29,6 @@ const SECTIONS: HubSection[] = [
     label: 'Заказы',
     code: 'ORD',
     href: '/orders',
-    image: '/images/hub/orders.png',
     floatDuration: 4.2,
     floatDelay: 0,
     floatOffset: -8,
@@ -40,7 +38,6 @@ const SECTIONS: HubSection[] = [
     label: 'Статистика',
     code: 'STAT',
     href: '/stats',
-    image: '/images/hub/stats.png',
     floatDuration: 3.8,
     floatDelay: 0.7,
     floatOffset: 8,
@@ -50,7 +47,6 @@ const SECTIONS: HubSection[] = [
     label: 'Калькулятор',
     code: 'CALC',
     href: '/calculator',
-    image: '/images/hub/calculator.png',
     floatDuration: 4.6,
     floatDelay: 1.4,
     floatOffset: -9,
@@ -60,7 +56,6 @@ const SECTIONS: HubSection[] = [
     label: 'Товары',
     code: 'PROD',
     href: '/products',
-    image: '/images/hub/products.png',
     floatDuration: 4.0,
     floatDelay: 0.4,
     floatOffset: 8,
@@ -70,7 +65,6 @@ const SECTIONS: HubSection[] = [
     label: 'Филамент',
     code: 'FIL',
     href: '/filaments',
-    image: '/images/hub/filaments.png',
     floatDuration: 3.6,
     floatDelay: 1.1,
     floatOffset: -8,
@@ -80,7 +74,6 @@ const SECTIONS: HubSection[] = [
     label: 'Принтеры',
     code: 'PRN',
     href: '/printers',
-    image: '/images/hub/printers.png',
     floatDuration: 4.4,
     floatDelay: 1.8,
     floatOffset: 9,
@@ -130,7 +123,7 @@ export default function HomePage() {
       <div className="w-full flex items-center justify-between z-20">
         <div className="flex items-center gap-2 font-mono text-xs text-neutral-400 tracking-wider">
           <MotionPulse className="w-2 h-2 rounded-full bg-emerald-400" />
-          <span className="font-semibold text-neutral-300">KUMO-CRM</span>
+          <span className="text-white font-bold">KUMO-CRM</span>
           <span className="text-neutral-600">{'//'}</span>
           <span className="text-neutral-400">OPERATIONS HUB</span>
         </div>
@@ -138,9 +131,10 @@ export default function HomePage() {
       </div>
 
       {/* Центральный блок: парящие 3D иконки в плотной связке */}
-      <div className="w-full flex-1 flex flex-col items-center justify-center py-6 sm:py-12 z-10">
+      <main className="w-full flex-1 flex flex-col items-center justify-center py-6 sm:py-12 z-10">
         {/* Контейнер иконок с точным расчётом хитбокса */}
-        <div
+        <nav
+          aria-label="Рабочие разделы"
           className="flex flex-wrap sm:flex-nowrap items-center justify-center -space-x-10 sm:-space-x-16 md:-space-x-20 lg:-space-x-24 xl:-space-x-28 px-4 py-12"
           onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
@@ -209,7 +203,6 @@ export default function HomePage() {
                         fill
                         unoptimized
                         sizes="(max-width: 640px) 128px, (max-width: 768px) 176px, (max-width: 1024px) 208px, (max-width: 1280px) 240px, 256px"
-                        priority
                         className="object-contain select-none"
                       />
                     </div>
@@ -238,8 +231,8 @@ export default function HomePage() {
               </motion.div>
             );
           })}
-        </div>
-      </div>
+        </nav>
+      </main>
 
       {/* Нижняя телеметрия */}
       <div className="w-full flex items-center justify-between text-[11px] font-mono text-neutral-600 z-20 pt-4 border-t border-white/5">

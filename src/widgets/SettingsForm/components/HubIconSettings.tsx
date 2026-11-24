@@ -6,6 +6,7 @@ import { motion } from 'motion/react';
 import { Check, Sparkles } from 'lucide-react';
 import {
   HUB_ICON_STYLES,
+  getHubIconSrc,
   useHubIconPreferences,
   type HubIconStyle,
 } from '../../../shared/lib/hubIconPreferences';
@@ -82,7 +83,7 @@ export function HubIconSettings() {
                       whileHover={{ scale: 1.1, y: -4, transition: { duration: 0.2 } }}
                     >
                       <Image
-                        src={`/images/hub/${preset.id}/${iconName}.png`}
+                        src={getHubIconSrc(iconName, preset.id)}
                         alt=""
                         fill
                         unoptimized

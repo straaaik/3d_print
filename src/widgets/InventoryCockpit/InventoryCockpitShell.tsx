@@ -6,8 +6,10 @@ import { ArrowUpRight, Database, HardDrive } from 'lucide-react';
 import { Tooltip } from '../../shared/ui/Tooltip';
 import { usePixelCurtain } from '../../shared/ui/PixelCurtain';
 import { CockpitContentTransition } from '../../shared/ui/CockpitContentTransition';
+import { MotionPulse } from '../../shared/ui/MotionPrimitives';
 
 interface InventoryCockpitShellProps {
+  appearance?: 'default' | 'calculator';
   section: string;
   sectionLabel: string;
   icon?: React.ReactNode;
@@ -65,6 +67,7 @@ export function InventoryWindowControls({
 }
 
 export function InventoryCockpitShell({
+  appearance = 'default',
   section,
   sectionLabel,
   icon,
@@ -135,7 +138,7 @@ export function InventoryCockpitShell({
           isExpanded ? 'h-full max-w-none' : 'max-w-[1500px]'
         }`}
       >
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-neutral-900/60 px-3 py-2.5 sm:px-4">
+        <header className={`flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/10 bg-neutral-900/60 ${appearance === 'calculator' ? 'px-4 py-3 sm:px-5' : 'px-3 py-2.5 sm:px-4'}`}>
           <div className="flex min-w-0 items-center gap-3">
             <InventoryWindowControls
               isExpanded={isExpanded}
@@ -143,13 +146,13 @@ export function InventoryCockpitShell({
               onRequestClose={() => onRequestClose ? onRequestClose() : curtainNavigate('/')}
             />
 
-            <div className="flex min-w-0 items-center gap-2 border-l border-white/10 pl-3 font-mono">
-              {icon ? <span className="h-5 w-5 shrink-0 text-cyan-400">{icon}</span> : null}
-              <span className="hidden text-xs font-bold tracking-wider text-white sm:inline">KUMO-CRM</span>
-              <span className="hidden text-neutral-600 sm:inline">{'//'}</span>
-              <span className="truncate text-[11px] font-semibold tracking-wider text-neutral-300 sm:text-xs">{section}</span>
-              <span className="hidden items-center gap-1 rounded border border-emerald-800/40 bg-emerald-950/60 px-2 py-0.5 text-[9px] font-bold tracking-wider text-emerald-400 md:inline-flex">
-                <ArrowUpRight className="h-2.5 w-2.5" />
+            <div className="flex min-w-0 items-center gap-2 border-l border-white/10 pl-3 font-mono text-xs text-neutral-300">
+
+              <span className="text-white font-bold">KUMO-CRM</span>
+              <span className="text-neutral-600">{'//'}</span>
+              <span className="text-neutral-400 hidden sm:inline uppercase">{section}</span>
+              <span className={`${appearance === 'calculator' ? 'hidden' : 'hidden md:inline-flex'} items-center gap-1.5 rounded border border-emerald-800/40 bg-emerald-950/60 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-400 shadow-sm`}>
+                <MotionPulse className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                 {isExpanded ? 'FULLSCREEN' : 'COMPACT'}
               </span>
             </div>
@@ -164,7 +167,7 @@ export function InventoryCockpitShell({
           </CockpitContentTransition>
         </div>
 
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-neutral-950 px-3 py-2 font-mono text-[9px] text-neutral-500 sm:px-5 sm:text-[11px]">
+        <footer className={`flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-neutral-950 font-mono text-neutral-500 ${appearance === 'calculator' ? 'px-4 py-2.5 text-[10px] sm:px-5 sm:text-[11px]' : 'px-3 py-2 text-[9px] sm:px-5 sm:text-[11px]'}`}>
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <span className="flex items-center gap-1.5 whitespace-nowrap">
               {isOnline ? <Database className="h-3 w-3 text-emerald-400" /> : <HardDrive className="h-3 w-3" />}

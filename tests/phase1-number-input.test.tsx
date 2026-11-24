@@ -21,6 +21,8 @@ test('blur normalization respects bounds and optional empty value', () => {
   assert.equal(normalizeNumericValue('12,5', 3, { min: 0, max: 10 }), 10);
   assert.equal(normalizeNumericValue('', 3, { allowEmpty: true }), null);
   assert.equal(normalizeNumericValue('.', 3, { min: 0 }), 3);
+  assert.equal(normalizeNumericValue('17,5', 3, { min: 1, integer: true }), 17);
+  assert.equal(normalizeNumericValue('0', 3, { min: 1, integer: true }), 1);
 });
 
 test('NumberInput associates label and exposes decimal text input semantics', () => {
@@ -29,4 +31,22 @@ test('NumberInput associates label and exposes decimal text input semantics', ()
   assert.match(html, /<label[^>]*for="item-weight"/);
   assert.match(html, /<input[^>]*id="item-weight"/);
   assert.match(html, /inputMode="decimal"|inputmode="decimal"/);
+});
+
+test('NumberInput preserves instructions supplied by a containing editor', () => {
+  const html = renderToStaticMarkup(<NumberInput variant="inline" label="Согласованная цена"
+    value={null} onChange={() => {}} allowEmpty aria-describedby="receipt-price-hint" />);
+  assert.match(html, /aria-describedby="receipt-price-hint"/);
+});
+
+test('inline numeric editing keeps accessible naming and hints without a framed field wrapper', () => {
+  const html = renderToStaticMarkup(<NumberInput id="labor-inline" variant="inline" label="Ставка труда"
+    value={600} unit="₽/ч" hint="Из настроек" onChange={() => {}} disabled />);
+  assert.match(html, /aria-label="Ставка труда"/);
+  assert.match(html, /aria-describedby="labor-inline-hint"/);
+  assert.match(html, /id="labor-inline-hint"/);
+  assert.match(html, /value="600"/);
+  assert.match(html, /disabled=""/);
+  assert.match(html, /₽\/ч/);
+  assert.doesNotMatch(html, /bg-neutral-950\/80|border-white\/15/);
 });

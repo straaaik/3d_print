@@ -52,7 +52,7 @@ export function DataManagementTab({
   const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const isDev = process.env.NODE_ENV === 'development' || (typeof window !== 'undefined' && localStorage.getItem('3d_dev_session') === 'true');
+  const isDev = process.env.NODE_ENV === 'development';
 
   const handleExportData = () => {
     if (typeof window === 'undefined') return;
@@ -84,7 +84,7 @@ export function DataManagementTab({
       try {
         const parsed = JSON.parse(event.target?.result as string);
         await restoreBackup(parsed);
-        showToast('Данные успешно восстановлены из резервной копии.', 'success');
+        showToast('Резервная копия восстановлена в этом браузере.', 'success');
       } catch (err) {
         console.error(err);
         showToast(err instanceof Error ? err.message : 'Ошибка при восстановлении резервной копии.', 'error');
@@ -151,23 +151,13 @@ export function DataManagementTab({
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <button
-              type="button"
-              onClick={handleExportData}
-              className="p-3.5 rounded-xl bg-neutral-900 border border-white/10 hover:border-cyan-400/50 flex items-center gap-3 text-left cursor-pointer select-none group"
-            >
-              <div className="p-2.5 rounded-lg bg-cyan-950/60 text-cyan-400 border border-cyan-800/40 ">
-                <Download size={18} />
+            <div className="min-w-0 rounded-xl border border-white/10 bg-neutral-950/50 p-3.5 space-y-3">
+              <div className="space-y-1">
+                <h3 className="text-xs text-neutral-200">Сохранить копию</h3>
+                <p className="text-[11px] leading-relaxed text-neutral-500 font-sans">Оборудование, каталог, заказы и склад в одном JSON-файле.</p>
               </div>
-              <div className="flex flex-col">
-                <span className="text-xs font-bold text-white group-hover:text-cyan-300 font-mono">
-                  Экспортировать бэкап
-                </span>
-                <span className="text-[10px] text-neutral-400 font-sans">
-                  Скачать JSON-файл со всеми таблицами
-                </span>
-              </div>
-            </button>
+              <CockpitButton icon={Download} onClick={handleExportData}>Экспортировать бэкап</CockpitButton>
+            </div>
 
             <input
               ref={fileInputRef}
@@ -177,23 +167,13 @@ export function DataManagementTab({
               className="hidden"
             />
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="p-3.5 rounded-xl bg-neutral-900 border border-white/10 hover:border-cyan-400/50 flex items-center gap-3 text-left cursor-pointer select-none group"
-            >
-              <div className="p-2.5 rounded-lg bg-cyan-950/60 text-cyan-400 border border-cyan-800/40 ">
-                <Upload size={18} />
+            <div className="min-w-0 rounded-xl border border-white/10 bg-neutral-950/50 p-3.5 space-y-3">
+              <div className="space-y-1">
+                <h3 className="text-xs text-neutral-200">Восстановить копию</h3>
+                <p className="text-[11px] leading-relaxed text-neutral-500 font-sans">Выберите ранее сохранённый JSON-файл этого аккаунта.</p>
               </div>
-              <div className="flex flex-col">
-                <span className="text-xs font-bold text-white group-hover:text-cyan-300 font-mono">
-                  Импортировать из файла
-                </span>
-                <span className="text-[10px] text-neutral-400 font-sans">
-                  Восстановить данные из ранее сохраненного JSON
-                </span>
-              </div>
-            </button>
+              <CockpitButton icon={Upload} onClick={() => fileInputRef.current?.click()}>Импортировать из файла</CockpitButton>
+            </div>
           </div>
         </div>
       </Card>
@@ -230,7 +210,7 @@ export function DataManagementTab({
         )}
 
         <Card
-          title="Опасная зона: Сброс базы"
+          title="Сброс данных"
           stepNumber="DANGER"
           className="border-rose-800/30 flex flex-col justify-between"
         >
@@ -246,7 +226,7 @@ export function DataManagementTab({
               icon={Trash2}
               className="w-full justify-center py-2 text-rose-300 bg-rose-950/60 border-rose-800/40 hover:bg-rose-900/80 hover:text-white"
             >
-              {isClearing ? 'Очистка...' : 'Очистить все таблицы'}
+              {isClearing ? 'Очистка...' : 'Удалить все данные'}
             </CockpitButton>
           </div>
         </Card>
@@ -309,8 +289,8 @@ export function DataManagementTab({
           }
         }}
         isDeleting={isClearing}
-        title="Очистка базы данных"
-        itemName="Полный сброс всех таблиц"
+        title="Сброс данных"
+        itemName="Все данные приложения"
         itemDetails="Принтеры, катушки, товары, заказы"
         description="Удалить все сохранённые данные приложения? Отменить действие нельзя. Перед удалением сохраните резервную копию."
       />

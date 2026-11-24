@@ -1,0 +1,516 @@
+[
+  {
+    "device": "desktop",
+    "route": "/",
+    "error": "locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('main') to be visible\u001b[22m\n"
+  },
+  {
+    "device": "desktop",
+    "route": "/calculator",
+    "status": 200,
+    "url": "http://localhost:3000/calculator",
+    "readyMs": 2078,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1437,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full bg-red-500/80 border border-red-400/40 hover:bg-red-500 cursor-pointer outline-none shadow-sm shadow-red-500/30\"></button>"
+      }
+    ],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 26,
+    "buttons": 50,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/orders",
+    "status": 200,
+    "url": "http://localhost:3000/orders",
+    "readyMs": 2391,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1000,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"text-neutral-400 hover:text-white p-0.5 rounded hover:bg-white/10 cursor-pointer\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" strok"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full bg-red-500/80 border border-red-400/40 hover:bg-red-500 cursor-pointer outline-none shadow-sm shadow-red-500/30\"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" disabled=\"\" class=\"w-3 h-3 rounded-full outline-none bg-[#36363c] border border-white/10 opacity-40 cursor-not-allowed \"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full outline-none bg-emerald-500/80 border border-emerald-400/40 hover:bg-emerald-400 cursor-pointer shadow-sm shadow-emerald-500/30\"></button>"
+      }
+    ],
+    "unlabeledFields": [
+      {
+        "placeholder": "Поиск...",
+        "html": "<input placeholder=\"Поиск...\" class=\"w-full h-full bg-transparent text-xs font-mono text-white placeholder:text-neutral-500 outline-none\" type=\"text\" value=\"\">"
+      }
+    ],
+    "brokenImages": [],
+    "tinyButtons": 10,
+    "buttons": 21,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/products",
+    "status": 200,
+    "url": "http://localhost:3000/products",
+    "readyMs": 2066,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1000,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"text-neutral-400 hover:text-white p-0.5 rounded hover:bg-white/10 cursor-pointer\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" strok"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full bg-red-500/80 border border-red-400/40 hover:bg-red-500 cursor-pointer outline-none shadow-sm shadow-red-500/30\"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" disabled=\"\" class=\"w-3 h-3 rounded-full outline-none bg-[#36363c] border border-white/10 opacity-40 cursor-not-allowed \"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full outline-none bg-emerald-500/80 border border-emerald-400/40 hover:bg-emerald-400 cursor-pointer shadow-sm shadow-emerald-500/30\"></button>"
+      }
+    ],
+    "unlabeledFields": [
+      {
+        "placeholder": "Поиск товаров...",
+        "html": "<input placeholder=\"Поиск товаров...\" class=\"w-full h-full bg-transparent text-xs font-mono text-white placeholder:text-neutral-500 outline-none\" type=\"text\" value=\"\">"
+      }
+    ],
+    "brokenImages": [],
+    "tinyButtons": 6,
+    "buttons": 20,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/filaments",
+    "status": 200,
+    "url": "http://localhost:3000/filaments",
+    "readyMs": 2109,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1000,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 5,
+    "buttons": 6,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/printers",
+    "status": 200,
+    "url": "http://localhost:3000/printers",
+    "readyMs": 2120,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1000,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 5,
+    "buttons": 9,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/settings",
+    "status": 200,
+    "url": "http://localhost:3000/settings",
+    "readyMs": 2485,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1635,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-r border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-l border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-r border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-l border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" disabled=\"\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-r border-white/10 cur"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-l border-white/10 cursor-pointer "
+      }
+    ],
+    "unlabeledFields": [
+      {
+        "placeholder": "₽",
+        "html": "<input class=\"w-full h-9 min-h-[36px] bg-neutral-900 border border-white/15 hover:border-white/25 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 focus:outline-none rounded-xl px-3 text-whit"
+      }
+    ],
+    "brokenImages": [],
+    "tinyButtons": 21,
+    "buttons": 43,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/stats",
+    "status": 200,
+    "url": "http://localhost:3000/stats",
+    "readyMs": 2207,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1000,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 6,
+    "buttons": 14,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/workshop",
+    "status": 200,
+    "url": "http://localhost:3000/workshop",
+    "readyMs": 10732,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1135,
+    "unnamedButtons": [
+      {
+        "title": "Повернуть камеру влево (45°)",
+        "html": "<button type=\"button\" title=\"Повернуть камеру влево (45°)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"ht"
+      },
+      {
+        "title": "Повернуть камеру вправо (45°)",
+        "html": "<button type=\"button\" title=\"Повернуть камеру вправо (45°)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"h"
+      },
+      {
+        "title": "Приблизить (+)",
+        "html": "<button type=\"button\" title=\"Приблизить (+)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"http://www.w3.or"
+      },
+      {
+        "title": "Отдалить (-)",
+        "html": "<button type=\"button\" title=\"Отдалить (-)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"http://www.w3.org/"
+      }
+    ],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 7,
+    "buttons": 13,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/admin",
+    "status": 200,
+    "url": "http://localhost:3000/admin",
+    "readyMs": 2225,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 1000,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 6,
+    "buttons": 11,
+    "errors": []
+  },
+  {
+    "device": "desktop",
+    "route": "/about",
+    "status": 200,
+    "url": "http://localhost:3000/about",
+    "readyMs": 2689,
+    "viewport": 1440,
+    "scrollWidth": 1434,
+    "height": 8805,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 0,
+    "buttons": 12,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/",
+    "error": "locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('main') to be visible\u001b[22m\n"
+  },
+  {
+    "device": "mobile",
+    "route": "/calculator",
+    "status": 200,
+    "url": "http://localhost:3000/calculator",
+    "readyMs": 1898,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 3501,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full bg-red-500/80 border border-red-400/40 hover:bg-red-500 cursor-pointer outline-none shadow-sm shadow-red-500/30\"></button>"
+      }
+    ],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 26,
+    "buttons": 50,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/orders",
+    "status": 200,
+    "url": "http://localhost:3000/orders",
+    "readyMs": 1961,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 1459,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full bg-red-500/80 border border-red-400/40 hover:bg-red-500 cursor-pointer outline-none shadow-sm shadow-red-500/30\"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" disabled=\"\" class=\"w-3 h-3 rounded-full outline-none bg-[#36363c] border border-white/10 opacity-40 cursor-not-allowed \"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full outline-none bg-emerald-500/80 border border-emerald-400/40 hover:bg-emerald-400 cursor-pointer shadow-sm shadow-emerald-500/30\"></button>"
+      }
+    ],
+    "unlabeledFields": [
+      {
+        "placeholder": "Поиск...",
+        "html": "<input placeholder=\"Поиск...\" class=\"w-full h-full bg-transparent text-xs font-mono text-white placeholder:text-neutral-500 outline-none\" type=\"text\" value=\"\">"
+      }
+    ],
+    "brokenImages": [],
+    "tinyButtons": 9,
+    "buttons": 17,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/products",
+    "status": 200,
+    "url": "http://localhost:3000/products",
+    "readyMs": 1948,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 1507,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full bg-red-500/80 border border-red-400/40 hover:bg-red-500 cursor-pointer outline-none shadow-sm shadow-red-500/30\"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" disabled=\"\" class=\"w-3 h-3 rounded-full outline-none bg-[#36363c] border border-white/10 opacity-40 cursor-not-allowed \"></button>"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"w-3 h-3 rounded-full outline-none bg-emerald-500/80 border border-emerald-400/40 hover:bg-emerald-400 cursor-pointer shadow-sm shadow-emerald-500/30\"></button>"
+      }
+    ],
+    "unlabeledFields": [
+      {
+        "placeholder": "Поиск товаров...",
+        "html": "<input placeholder=\"Поиск товаров...\" class=\"w-full h-full bg-transparent text-xs font-mono text-white placeholder:text-neutral-500 outline-none\" type=\"text\" value=\"\">"
+      }
+    ],
+    "brokenImages": [],
+    "tinyButtons": 5,
+    "buttons": 13,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/filaments",
+    "status": 200,
+    "url": "http://localhost:3000/filaments",
+    "readyMs": 1905,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 983,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 5,
+    "buttons": 6,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/printers",
+    "status": 200,
+    "url": "http://localhost:3000/printers",
+    "readyMs": 1892,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 1248,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 5,
+    "buttons": 9,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/settings",
+    "status": 200,
+    "url": "http://localhost:3000/settings",
+    "readyMs": 1967,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 2849,
+    "unnamedButtons": [
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-r border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-l border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-r border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-l border-white/10 cursor-pointer "
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" disabled=\"\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-r border-white/10 cur"
+      },
+      {
+        "title": null,
+        "html": "<button type=\"button\" class=\"h-full px-2.5 text-neutral-400 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-500 flex items-center justify-center border-l border-white/10 cursor-pointer "
+      }
+    ],
+    "unlabeledFields": [
+      {
+        "placeholder": "₽",
+        "html": "<input class=\"w-full h-9 min-h-[36px] bg-neutral-900 border border-white/15 hover:border-white/25 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 focus:outline-none rounded-xl px-3 text-whit"
+      }
+    ],
+    "brokenImages": [],
+    "tinyButtons": 21,
+    "buttons": 43,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/stats",
+    "status": 200,
+    "url": "http://localhost:3000/stats",
+    "readyMs": 1957,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 2059,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 6,
+    "buttons": 14,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/workshop",
+    "status": 200,
+    "url": "http://localhost:3000/workshop",
+    "readyMs": 5297,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 1150,
+    "unnamedButtons": [
+      {
+        "title": "Повернуть камеру влево (45°)",
+        "html": "<button type=\"button\" title=\"Повернуть камеру влево (45°)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"ht"
+      },
+      {
+        "title": "Повернуть камеру вправо (45°)",
+        "html": "<button type=\"button\" title=\"Повернуть камеру вправо (45°)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"h"
+      },
+      {
+        "title": "Приблизить (+)",
+        "html": "<button type=\"button\" title=\"Приблизить (+)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"http://www.w3.or"
+      },
+      {
+        "title": "Отдалить (-)",
+        "html": "<button type=\"button\" title=\"Отдалить (-)\" class=\"flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 hover:bg-white/15 active:scale-95 text-neutral-300 hover:text-white transition-all\"><svg xmlns=\"http://www.w3.org/"
+      }
+    ],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 7,
+    "buttons": 13,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/admin",
+    "status": 200,
+    "url": "http://localhost:3000/admin",
+    "readyMs": 2194,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 1497,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 6,
+    "buttons": 11,
+    "errors": []
+  },
+  {
+    "device": "mobile",
+    "route": "/about",
+    "status": 200,
+    "url": "http://localhost:3000/about",
+    "readyMs": 2248,
+    "viewport": 390,
+    "scrollWidth": 384,
+    "height": 13271,
+    "unnamedButtons": [],
+    "unlabeledFields": [],
+    "brokenImages": [],
+    "tinyButtons": 0,
+    "buttons": 13,
+    "errors": []
+  }
+]

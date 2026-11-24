@@ -48,7 +48,7 @@ export function FinishedStockPanel() {
     <CockpitButton icon={PackageCheck} onClick={() => setExpanded(true)}>Готовый склад</CockpitButton>
     <CockpitModal isOpen={expanded} onClose={() => { if (!busy) setExpanded(false); }} title="Готовый склад"
       subtitle="Производство и ручная корректировка" maxWidth="3xl"
-      footer={<span>Производство расходует филамент. Ручная корректировка меняет только готовый остаток. Розничная цена товара сохраняется.</span>}>
+      footer={<span className="font-sans text-[11px] leading-relaxed">Производство списывает материал. Корректировка меняет готовый остаток.</span>}>
       <div className="space-y-4">
         {inventory.error && <p role="status" className="rounded-lg border border-amber-500/25 bg-amber-950/15 px-3 py-2 text-[11px] text-amber-300">{inventory.error}</p>}
         <CockpitDropdown label="Товар" value={productId} searchable usePortal disabled={busy || inventory.isLoading}
@@ -67,14 +67,21 @@ export function FinishedStockPanel() {
             <Metric label="Средняя себестоимость" value={`${formatCurrency(balance?.average_unit_cost ?? 0, currency)}/шт.`} detail="по производству" />
             <Metric label="Цена каталога" value={`${formatCurrency(product.final_price / Math.max(1, product.quantity ?? 1), currency)}/шт.`} detail="не меняется складом" />
           </div>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <div className="min-w-0 space-y-1">
+              <h3 className="text-[10px] font-mono uppercase tracking-wider text-neutral-400">Производство</h3>
+              <p className="font-sans text-[11px] leading-relaxed text-neutral-500">Добавить изделие на склад и учесть расход материала.</p>
+            </div>
             <CockpitButton icon={Factory} disabled={busy || !inventory.state} onClick={() => { void run(true); }}>Произвести +1</CockpitButton>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 items-end border-t border-white/10 pt-4">
+          <section className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-3">
+            <h3 className="border-b border-white/10 pb-2 font-mono text-[10px] uppercase tracking-wider text-neutral-400">Ручная корректировка</h3>
+            <div className="grid gap-3 sm:grid-cols-2 items-end">
             <NumberInput label="Готовый остаток после корректировки, шт." min={0} value={quantity} onChange={setQuantity} disabled={busy} />
             <NumberInput label="Себестоимость добавляемой единицы" min={0} value={unitCost} onChange={setUnitCost} disabled={busy} />
             <div className="sm:col-span-2">
               <Input label="Причина корректировки (необязательно)" aria-label="Причина корректировки" value={reason} disabled={busy}
+                className="!bg-neutral-950/80 focus:!border-white/30 focus:!ring-0"
                 onChange={event => setReason(event.target.value)} />
             </div>
             <div className="sm:col-span-2 flex justify-end">
@@ -82,6 +89,7 @@ export function FinishedStockPanel() {
                 onClick={() => { void run(false); }}>Сохранить ручной остаток</CockpitButton>
             </div>
           </div>
+          </section>
           <div className="border-t border-white/10 pt-3">
             <h3 className="font-mono text-[11px] font-bold uppercase tracking-wider text-neutral-300">Последние движения готового товара</h3>
             <div className="mt-2 max-h-56 space-y-1.5 overflow-y-auto pr-1">
@@ -95,6 +103,10 @@ export function FinishedStockPanel() {
             </div>
           </div>
         </>}
+        {!product && <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-5 text-center space-y-2">
+          <PackageCheck className="mx-auto h-5 w-5 text-neutral-500" aria-hidden="true" />
+          <p className="font-sans text-xs leading-relaxed text-neutral-400">Выберите товар, чтобы посмотреть остаток, оформить производство или внести корректировку.</p>
+        </div>}
         {notice && <p role="status" className="rounded-lg border border-white/10 bg-neutral-950/60 px-3 py-2 text-[11px] text-neutral-300">{notice}</p>}
       </div>
     </CockpitModal>
@@ -107,7 +119,7 @@ const SOURCE_LABELS: Record<string, string> = { production: 'Производс�
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
   return <div className="rounded-xl border border-white/10 bg-neutral-950/65 px-3 py-2.5">
     <div className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">{label}</div>
-    <div className="mt-1 truncate text-base font-bold tabular-nums text-white">{value}</div>
-    <div className="mt-0.5 truncate text-[10px] text-neutral-500">{detail}</div>
+    <div className="mt-1 break-words font-mono text-base tabular-nums text-white">{value}</div>
+    <div className="mt-0.5 font-sans text-[10px] leading-relaxed text-neutral-500">{detail}</div>
   </div>;
 }

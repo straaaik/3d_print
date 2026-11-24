@@ -69,10 +69,12 @@ export function SpatialProperties({
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
           </div>
-          <div className="h-3.5 w-px bg-white/15" />
-          <span className="text-[11px] font-bold tracking-wider text-neutral-200 uppercase">
-            3D-LABS // НАДПИСЬ
-          </span>
+
+          <div className="flex items-center gap-2 pl-2.5 border-l border-white/10 font-mono text-xs text-neutral-300">
+            <span className="text-white font-bold">KUMO-CRM</span>
+            <span className="text-neutral-600">{'//'}</span>
+            <span className="text-neutral-400">НАДПИСЬ</span>
+          </div>
           <span className="rounded bg-white/5 border border-white/10 px-1.5 py-0.5 text-[9px] text-neutral-400">
             {SURFACE_NAMES[label.surface] ?? label.surface}
           </span>

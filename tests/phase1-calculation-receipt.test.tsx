@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { calculatePrintCost, calculateProjectTotals, calculateProjectResources } from '../src/shared/lib/formulas';
-import { CalculationReceipt } from '../src/shared/ui/CalculationReceipt';
+import { CalculationReceipt, CalculationLineDetails } from '../src/shared/ui/CalculationReceipt';
 
 const line = calculatePrintCost({ weightG: 0, hours: 0, minutes: 0, laborMinutes: 0,
   quantity: 2, markupPercent: 100, defectPercent: 0, filament: null, printer: null, settings: null,
@@ -18,6 +18,24 @@ test('print receipt displays explicit planned profit, cost mode and loss warning
   assert.match(html, /Согласованная цена/);
 });
 
+test('expanded batch details keep cost modes, explicit zero price and loss separate from project corrections', () => {
+  const inputs = { weightG: 150, hours: 2, minutes: 30, laborMinutes: 20, laborRatePerHour: 600,
+    quantity: 3, filament: { id: 'pla', name: 'PLA', price: 1000, weight_g: 1000 }, printer: null, settings: null,
+    agreedPrice: 0, customCostItems: [{ id: 'pack', name: 'Упаковка', amount: 25, isEnabled: true,
+      isPerUnit: true, mode: 'cost_no_markup' as const }] };
+  const result = calculatePrintCost(inputs);
+  const html = renderToStaticMarkup(<CalculationLineDetails line={{ name: 'Корпус', quantity: 3, inputs, result }} />);
+  assert.match(html, /Вес партии: 150 г/);
+  assert.match(html, /Печать партии: 2,5 ч/);
+  assert.match(html, /Упаковка/);
+  assert.match(html, /Без наценки · за шт/);
+  assert.match(html, /75,00/);
+  assert.match(html, /Согласованная цена/);
+  assert.match(html, /Цена за штуку/);
+  assert.match(html, /ниже себестоимости/);
+  assert.match(html, /Общие скидки и согласованная цена проекта учитываются отдельно/);
+});
+
 test('project receipt lists line batches and one global adjustment', () => {
   const project = calculateProjectTotals({ lines: [{ quantity: 2, result: line }],
     urgencyAmount: 5, agreedPrice: 0 });
@@ -25,7 +43,7 @@ test('project receipt lists line batches and one global adjustment', () => {
     lines={[{ name: 'Деталь', quantity: 2, result: line }]} />);
   assert.match(html, /Деталь/);
   assert.match(html, /2 шт/);
-  assert.match(html, /Срочность/);
+  assert.match(html, /Надбавка/);
   assert.match(html, /Согласованная цена/);
 });
 

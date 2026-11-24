@@ -167,7 +167,7 @@ export default function LoginPage() {
             <Layers className="w-3.5 h-3.5 text-cyan-400" />
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="font-bold text-white tracking-tight">KUMO CRM</span>
+            <span className="font-bold text-white tracking-tight">KUMO-CRM</span>
             <span className="text-neutral-600">{'//'}</span>
             <span className="text-neutral-400 hidden sm:inline">OS v2.4</span>
           </div>
@@ -198,9 +198,9 @@ export default function LoginPage() {
 
               {/* Штамп раздела */}
               <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
-                <span className="text-white font-bold">KUMO CRM</span>
+                <span className="text-white font-bold">KUMO-CRM</span>
                 <span className="text-neutral-600">{'//'}</span>
-                <span className="text-neutral-400 text-[11px]">ACCESS_GATEWAY</span>
+                <span className="text-neutral-400 hidden sm:inline uppercase">АВТОРИЗАЦИЯ</span>
               </div>
             </div>
 

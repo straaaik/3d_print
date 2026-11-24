@@ -26,11 +26,16 @@ try {
   node tests/sql/order-lifecycle-scenarios.cjs (Join-Path $compilePath 'lib') "$PostgresBin/psql.exe" $database $Port
   if ($LASTEXITCODE -ne 0) { throw 'Order lifecycle assertions failed' }
   foreach ($file in @('tests/sql/business-maintenance-fixture.sql',
-    'supabase_migration_20261001_business_maintenance.sql', 'supabase_migration_20261001_business_maintenance.sql')) {
+    'supabase_migration_20261001_business_maintenance.sql', 'supabase_migration_20261001_business_maintenance.sql',
+    'supabase_migration_20261003_business_maintenance_repair.sql', 'supabase_migration_20261003_business_maintenance_repair.sql')) {
     & "$PostgresBin/psql.exe" -h 127.0.0.1 -p $Port -U postgres -d $database -v ON_ERROR_STOP=1 -f $file
     if ($LASTEXITCODE -ne 0) { throw "SQL failed: $file" }
   }
   node tests/sql/business-maintenance-scenarios.cjs "$PostgresBin/psql.exe" $database $Port
   if ($LASTEXITCODE -ne 0) { throw 'Business maintenance assertions failed' }
+  & "$PostgresBin/psql.exe" -h 127.0.0.1 -p $Port -U postgres -d $database -v ON_ERROR_STOP=1 -f tests/sql/business-maintenance-repair-checks.sql
+  if ($LASTEXITCODE -ne 0) { throw 'Additive maintenance repair assertions failed' }
+  node tests/sql/legacy-resource-generation-checks.cjs "$PostgresBin/psql.exe" $database $Port
+  if ($LASTEXITCODE -ne 0) { throw 'Legacy resource generation assertions failed' }
   Write-Output "Disposable SQL database: $database"
 } finally { Pop-Location }

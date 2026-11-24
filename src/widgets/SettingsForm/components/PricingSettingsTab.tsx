@@ -11,6 +11,10 @@ interface PricingSettingsTabProps {
   setDefaultMarkup: (val: string) => void;
   isDefaultMarkupChanged: boolean;
 
+  defaultDiscountPercent: string;
+  setDefaultDiscountPercent: (val: string) => void;
+  isDefaultDiscountPercentChanged: boolean;
+  discountLocalOnly?: boolean;
   defaultUrgencyPercent: string;
   setDefaultUrgencyPercent: (val: string) => void;
   isDefaultUrgencyPercentChanged: boolean;
@@ -25,6 +29,10 @@ export function PricingSettingsTab({
   defaultMarkup,
   setDefaultMarkup,
   isDefaultMarkupChanged,
+  defaultDiscountPercent,
+  setDefaultDiscountPercent,
+  isDefaultDiscountPercentChanged,
+  discountLocalOnly,
   defaultUrgencyPercent,
   setDefaultUrgencyPercent,
   isDefaultUrgencyPercentChanged,
@@ -156,10 +164,17 @@ export function PricingSettingsTab({
         </Card>
       </div>
 
+      <Card title="Скидка по умолчанию" stepNumber="PRICE 04">
+        <p className="mb-3 text-xs text-neutral-400">Подставляется при включении скидки расчёта или проекта. В калькуляторе её можно изменить.</p>
+        <QuickStepper label="Скидка по умолчанию, %" value={Number(defaultDiscountPercent) || 0}
+          onChange={value => setDefaultDiscountPercent(String(value))} min={0} max={100} step={1}
+          presets={[0, 5, 10, 15, 20]} suffix="%" isModified={isDefaultDiscountPercentChanged} />
+        {discountLocalOnly && <p role="status" className="mt-3 text-xs text-amber-400">Скидка сохранена на этом устройстве. Для синхронизации требуется миграция настроек.</p>}
+      </Card>
       {/* 2. Шпаргалка */}
       <Card
         title="Шпаргалка: Как наценка переводится в маржинальность"
-        stepNumber="PRICE 04"
+        stepNumber="PRICE 05"
       >
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center font-mono">
           <div className="p-3 rounded-xl bg-neutral-900 border border-white/10">

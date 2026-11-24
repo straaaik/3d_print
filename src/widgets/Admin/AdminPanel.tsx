@@ -207,7 +207,7 @@ export function AdminPanel() {
 
   return (
     <InventoryCockpitShell
-      section="ADMIN_CONTROL"
+      section="АДМИН-ПАНЕЛЬ"
       sectionLabel="Панель администратора"
       icon={<ShieldCheck className="h-full w-full" />}
       isExpanded={isExpanded}

@@ -58,3 +58,23 @@ test('CockpitDeleteModal accepts workshop reset props without throwing', () => {
   assert.equal(markup, '');
 });
 
+test('FilamentModal has default presets for manufacturers and material types', async () => {
+  const { FilamentModal, PRESET_MANUFACTURERS, PRESET_MATERIAL_TYPES } = await import('../src/widgets/FilamentList/FilamentModal');
+  assert.ok(PRESET_MANUFACTURERS.length >= 10);
+  assert.ok(PRESET_MANUFACTURERS.includes('Bambu Lab'));
+  assert.ok(PRESET_MANUFACTURERS.includes('FDplast'));
+  assert.ok(PRESET_MATERIAL_TYPES.includes('PLA'));
+  assert.ok(PRESET_MATERIAL_TYPES.includes('PETG'));
+
+  const markup = renderToStaticMarkup(
+    <FilamentModal
+      isOpen={false}
+      onClose={() => undefined}
+      manufacturers={[]}
+      materialTypes={[]}
+      onSave={async () => undefined}
+    />
+  );
+  assert.equal(markup, '');
+});
+

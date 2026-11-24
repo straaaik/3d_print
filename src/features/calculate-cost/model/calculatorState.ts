@@ -1,4 +1,14 @@
-import type { Settings } from '../../../shared/types';
+import type { Printer, Settings } from '../../../shared/types';
+import { calcDepreciationCost, calcElectricityCost } from '../../../shared/lib/formulas';
+
+/** Reference rates depend on the selected equipment, not the current batch duration. */
+export function resolveCalculatorPrinterRates(printer: Printer | null, settings: Settings | null) {
+  const electricityRate = settings?.electricity_rate ?? 4.89;
+  return {
+    electricityRate,
+    hourlyCost: calcElectricityCost(1, printer, electricityRate) + calcDepreciationCost(1, printer),
+  };
+}
 
 export function parseCalculatorNumber(value: string, integer = false): number {
   const parsed = Number(value);

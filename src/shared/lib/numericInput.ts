@@ -7,6 +7,7 @@ export interface NumericBounds {
   min?: number;
   max?: number;
   allowEmpty?: boolean;
+  integer?: boolean;
 }
 
 /** Parses an edit without erasing incomplete decimal input or trailing zeros. */
@@ -33,5 +34,5 @@ export function normalizeNumericValue(raw: string, previous: number | null, boun
   const value = Number.isFinite(parsed) ? parsed : fallback;
   const min = Number.isFinite(bounds.min) ? bounds.min! : Number.NEGATIVE_INFINITY;
   const max = Number.isFinite(bounds.max) ? bounds.max! : Number.POSITIVE_INFINITY;
-  return Math.min(max, Math.max(min, value));
+  return Math.min(max, Math.max(min, bounds.integer ? Math.trunc(value) : value));
 }

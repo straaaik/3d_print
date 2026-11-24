@@ -73,6 +73,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
   // Наценки
   const [defaultMarkup, setDefaultMarkup] = useState(() => (settings?.default_markup_percent ?? 100).toString());
   const [defaultDefect, setDefaultDefect] = useState(() => (settings?.default_defect_percent ?? 5).toString());
+  const [defaultDiscountPercent, setDefaultDiscountPercent] = useState(() => (settings?.default_discount_percent ?? 5).toString());
   const [defaultUrgencyPercent, setDefaultUrgencyPercent] = useState(() => (settings?.default_urgency_percent ?? 25).toString());
 
   // Сложность материалов
@@ -95,6 +96,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
       isLaborPerUnitDefault,
       defaultMarkup,
       defaultDefect,
+      defaultDiscountPercent,
       defaultUrgencyPercent,
       enableMaterialDifficulty,
       materialMultipliers,
@@ -111,6 +113,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
       setIsLaborPerUnitDefault(settings.is_labor_per_unit_default ?? false);
       setDefaultMarkup((settings.default_markup_percent ?? 100).toString());
       setDefaultDefect((settings.default_defect_percent ?? 5).toString());
+      setDefaultDiscountPercent((settings.default_discount_percent ?? 5).toString());
       setDefaultUrgencyPercent((settings.default_urgency_percent ?? 25).toString());
       setEnableMaterialDifficulty(settings.enable_material_difficulty ?? true);
       setMaterialMultipliers(getNormalizedMaterialMultipliers(settings.material_multipliers));
@@ -139,6 +142,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
     setIsLaborPerUnitDefault(settings.is_labor_per_unit_default ?? false);
     setDefaultMarkup((settings.default_markup_percent ?? 100).toString());
     setDefaultDefect((settings.default_defect_percent ?? 5).toString());
+    setDefaultDiscountPercent((settings.default_discount_percent ?? 5).toString());
     setDefaultUrgencyPercent((settings.default_urgency_percent ?? 25).toString());
     setEnableMaterialDifficulty(settings.enable_material_difficulty ?? true);
     setMaterialMultipliers(getNormalizedMaterialMultipliers(settings.material_multipliers));
@@ -158,6 +162,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
   const isLaborPerUnitDefaultChanged = isLaborPerUnitDefault !== (settings?.is_labor_per_unit_default ?? false);
 
   const isDefaultMarkupChanged = hasNumericSettingChanged(defaultMarkup, settings?.default_markup_percent ?? 100);
+  const isDefaultDiscountPercentChanged = hasNumericSettingChanged(defaultDiscountPercent, settings?.default_discount_percent ?? 5);
   const isDefaultUrgencyPercentChanged = hasNumericSettingChanged(defaultUrgencyPercent, settings?.default_urgency_percent ?? 25);
   const isDefaultDefectChanged = hasNumericSettingChanged(defaultDefect, settings?.default_defect_percent ?? 5);
 
@@ -187,6 +192,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
 
     const pricingChanges = [
       isDefaultMarkupChanged,
+      isDefaultDiscountPercentChanged,
       isDefaultUrgencyPercentChanged,
       isDefaultDefectChanged,
     ].filter(Boolean).length;
@@ -215,6 +221,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
     isOwnerLaborDefaultChanged,
     isLaborPerUnitDefaultChanged,
     isDefaultMarkupChanged,
+    isDefaultDiscountPercentChanged,
     isDefaultUrgencyPercentChanged,
     isDefaultDefectChanged,
     isEnableMaterialDifficultyChanged,
@@ -237,6 +244,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
     is_labor_per_unit_default: isLaborPerUnitDefault,
     default_markup_percent: parseNonNegativeSetting(defaultMarkup, settings?.default_markup_percent ?? 100),
     default_defect_percent: parseNonNegativeSetting(defaultDefect, settings?.default_defect_percent ?? 5),
+    default_discount_percent: Math.min(100, parseNonNegativeSetting(defaultDiscountPercent, settings?.default_discount_percent ?? 5)),
     default_urgency_percent: parseNonNegativeSetting(defaultUrgencyPercent, settings?.default_urgency_percent ?? 25),
     enable_material_difficulty: enableMaterialDifficulty,
     material_multipliers: materialMultipliers,
@@ -251,6 +259,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
     isLaborPerUnitDefault,
     defaultMarkup,
     defaultDefect,
+    defaultDiscountPercent,
     defaultUrgencyPercent,
     enableMaterialDifficulty,
     materialMultipliers,
@@ -269,7 +278,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
     setIsSaving(true);
 
     try {
-      await updateSettings(settingsPayload);
+      const savedSettings = await updateSettings(settingsPayload);
 
       if (isDefaultGoalChanged) {
         const updatedGoals: MonthlyGoalsConfig = {
@@ -280,7 +289,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
         await saveMonthlyGoalsConfig(updatedGoals);
       }
 
-      showToast('Настройки успешно сохранены!', 'success');
+      showToast(savedSettings.discount_local_only ? 'Настройки сохранены. Скидка пока хранится на этом устройстве — требуется SQL-миграция.' : 'Настройки успешно сохранены!', savedSettings.discount_local_only ? 'warning' : 'success');
     } catch (err) {
       console.error(err);
       showToast('Ошибка при сохранении настроек.', 'error');
@@ -303,7 +312,8 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
     if (settingsSaveRef) {
       settingsSaveRef.current = async () => {
         try {
-          await updateSettings(settingsPayload);
+          const savedSettings = await updateSettings(settingsPayload);
+          if (savedSettings.discount_local_only) showToast('Скидка сохранена на этом устройстве. Для синхронизации требуется SQL-миграция.', 'warning');
           if (isDefaultGoalChanged) {
             const updatedGoals: MonthlyGoalsConfig = {
               ...monthlyGoals,
@@ -326,6 +336,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
     };
   }, [
     settingsSaveRef,
+    showToast,
     updateSettings,
     settingsPayload,
     isDefaultGoalChanged,
@@ -353,7 +364,7 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-cyan-400">WORKSHOP CONFIGURATION</p>
             <span className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[9px] font-bold ${isDirty ? 'border-amber-800/40 bg-amber-950/60 text-amber-400' : 'border-emerald-800/40 bg-emerald-950/60 text-emerald-400'}`}>
-              {isDirty ? `${totalModifiedCount} НЕ СОХРАНЕНО` : 'СИНХРОНИЗИРОВАНО'}
+              {isDirty ? `${totalModifiedCount} НЕ СОХРАНЕНО` : 'НЕТ НЕСОХРАНЁННЫХ ПРАВОК'}
             </span>
             {isExpanded ? <span className="rounded border border-white/10 bg-neutral-950 px-2 py-0.5 font-mono text-[9px] text-neutral-500">ПОДРОБНЫЙ РЕЖИМ</span> : null}
           </div>
@@ -438,6 +449,10 @@ export function SettingsFormModern({ isExpanded = false }: { isExpanded?: boolea
             defaultMarkup={defaultMarkup}
             setDefaultMarkup={setDefaultMarkup}
             isDefaultMarkupChanged={isDefaultMarkupChanged}
+            defaultDiscountPercent={defaultDiscountPercent}
+            setDefaultDiscountPercent={setDefaultDiscountPercent}
+            isDefaultDiscountPercentChanged={isDefaultDiscountPercentChanged}
+            discountLocalOnly={settings?.discount_local_only}
             defaultUrgencyPercent={defaultUrgencyPercent}
             setDefaultUrgencyPercent={setDefaultUrgencyPercent}
             isDefaultUrgencyPercentChanged={isDefaultUrgencyPercentChanged}

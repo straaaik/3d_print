@@ -1,49 +1,16 @@
 ---
 name: frontend-design
-description: Guidance for distinctive, intentional visual design when building new UI or reshaping an existing one. Helps with aesthetic direction, typography, palette selection, avoiding generic AI defaults/slop, and crafting production-grade interfaces tailored to the product's identity.
+description: "Design or refine 3D Labs UI within its existing design system; explore a new visual identity only for an explicitly requested redesign."
 ---
 
-# Frontend Design
+# 3D Labs Frontend Design
 
-Guidance for crafting intentional, memorable, and production-grade user interfaces with distinctive visual identity and zero generic AI defaults ("AI slop").
+For visual changes, read the relevant section of [DESIGN_SYSTEM.md](../../../DESIGN_SYSTEM.md). The calculator and orders pages are the maintained references; inspect the corresponding flow rather than inventing a new aesthetic.
 
-## When to Apply
+Start with existing controls in `src/shared/ui/` and theme definitions in `src/shared/theme/`. Preserve their typography, spacing, surfaces, semantic colors, and interaction patterns. New shared controls should have typed props and fit the established system.
 
-Use this skill when:
-- Designing new UI components, pages, dashboards, or layouts
-- Redesigning or polishing existing interfaces
-- Defining typography scales, color palettes, spacing systems, and motion
-- Reviewing UI code for generic patterns, poor contrast, or weak hierarchy
+Make hierarchy serve the task: readable data, clear actions, useful empty and error states, and concise Russian UI copy. Keep layout stable, controls keyboard-accessible, and behavior usable on mobile.
 
----
+For animation, use `motion/react` and the relevant animation guidance. Verify reduced-motion behavior and watch overflow, portals, and stacking contexts.
 
-## Core Philosophy
-
-Approach every design as a dedicated design lead crafting a unique visual identity:
-1. **Never default to "AI slop"**: Avoid generic purple-to-blue gradients on dark mode, standard Inter/Roboto sans with no character, and generic rounded card grids with identical drop shadows.
-2. **Ground it in the subject**: Understand the domain, physical materials, instruments, technical vernacular, and target audience. For a 3D print lab, use industrial cockpit cues, telemetry readouts, monospace data, and crisp borders.
-3. **Intentional Typography**: Pair display and body fonts purposefully. Define clear hierarchy with deliberate weights, tracking, and line heights.
-4. **Structure is Information**: Use structural cues (dividers, badges, status lights, mono labels) only when they encode real system state, not pure decoration.
-
----
-
-## The Design Process
-
-### 1. Brainstorm & Direction
-- Identify the core aesthetic tone (e.g. *Industrial Telemetry*, *Tactile Cockpit*, *Editorial Broadsheet*, *Clean Minimalist Precision*).
-- Define the primary palette: Neutral background foundation + high-contrast text + 1-2 intentional accent colors with semantic meaning.
-
-### 2. Layout & Information Hierarchy
-- **Hero as Thesis**: The top area must immediately communicate the core value with maximum clarity and purpose.
-- **Scannability**: Clear visual anchors, consistent rhythm, and strong contrast ratios (meeting WCAG AAA standards for text).
-- **Surface Elevation**: Layer cards, modals, and toolbars using subtle border luminance (`border-white/10` to `border-white/20`), backdrop filters (`backdrop-blur-xl`), and dark elevation rather than muddy drop shadows.
-
-### 3. Deliberate Micro-Interactions & Motion
-- Use animations to guide user focus, indicate state changes, and celebrate completions.
-- Prefer GPU-accelerated springs (`transform`, `opacity`) via Framer Motion / Motion.
-- Keep transition durations tight (150ms–300ms) for snappy, responsive feel. Avoid slow, sluggish animations that get in the user's way.
-
-### 4. Production Details & Polish
-- **Interactive Feedback**: Distinct `hover`, `active`, `focus-visible`, and `disabled` states for all interactive elements.
-- **Empty & Error States**: Well-crafted empty states with clear calls-to-action, helpful inline validation, and resilient error boundaries.
-- **Monospace Telemetry**: Use monospace fonts (`font-mono`) for numbers, timestamps, coordinates, metrics, status codes, and calculations to prevent layout jitter and improve readability.
+A small UI refinement needs a focused implementation and inspection. Explore palettes, fonts, hero layouts, or a new visual signature only when the user asks for a redesign. Ask about design choices only when they materially change the result.

@@ -45,7 +45,7 @@ import {
   Search,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { OrderItemReceipts } from '../OrderItemsEditor';
+import { OrderItemReceipts, OrderTotalsSummary } from '../OrderItemsEditor';
 
 export const EXPENSE_CATEGORIES_CONFIG: {
   label: string;
@@ -1106,7 +1106,10 @@ function OrderRowDrawerEditor({
       </div>
 
       {/* ========================================================================= */}
-      {order.items?.length ? <OrderItemReceipts items={order.items} /> : null}
+      {order.items?.length ? <div className="grid grid-cols-1 items-start gap-2.5 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,1fr)]">
+        <OrderItemReceipts items={order.items} />
+        <OrderTotalsSummary order={order} />
+      </div> : null}
       {/* 3. ДВУХКОЛОНОЧНЫЙ БЛОК: РАЗДЕЛ 02 + РАЗДЕЛ 03                              */}
       {/* ========================================================================= */}
       {isExpense ? (
@@ -1598,7 +1601,7 @@ function OrderRowDrawerEditor({
 
                         placeholder="0"
                         disabled={Boolean(order.items?.length)}
-                        hint={order.items?.length ? "Себестоимость сохранена в физических позициях заказа" : undefined}
+                        hint={order.items?.length ? "Себестоимость учитывается по изделиям в заказе" : undefined}
                         value={Number(cost) || 0}
                         onChange={value => setCost(String(value ?? ''))}
                         onBlur={handleCostBlur}

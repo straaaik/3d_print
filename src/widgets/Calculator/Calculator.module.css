@@ -1,0 +1,84 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  align-items: start;
+  gap: 24px;
+}
+
+.parameters {
+  container-type: inline-size;
+  grid-row: 2;
+  min-width: 0;
+}
+
+.receipts {
+  display: contents;
+}
+
+.project,
+.itemReceipt {
+  filter: drop-shadow(0 0 1px color-mix(in srgb, var(--cockpit-accent-color) 16%, transparent))
+    drop-shadow(0 10px 18px rgb(0 0 0 / 70%));
+}
+
+.project {
+  align-self: start;
+  grid-row: 1;
+  width: min(360px, calc(100% - var(--receipt-inset)));
+  margin-left: var(--receipt-inset);
+}
+
+.itemReceipt {
+  align-self: start;
+  grid-row: 3;
+  max-width: var(--receipt-column);
+}
+
+.parameterGrid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 520px) {
+  .parameterGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 80rem) {
+  .workspaceWithProject {
+    grid-template-columns: 360px minmax(0, 1fr) var(--receipt-column);
+    grid-template-rows: auto;
+  }
+
+  .parameters {
+    grid-column: 2;
+    grid-row: 1;
+    position: relative;
+  }
+
+  .receipts {
+    display: grid;
+    grid-template-columns: 360px minmax(0, 1fr) var(--receipt-column);
+    grid-column: 1 / -1;
+    grid-row: 1;
+    align-self: start;
+    align-items: start;
+    gap: 24px;
+    position: relative;
+    pointer-events: none;
+  }
+
+  .project {
+    grid-column: 1;
+    width: 360px;
+    margin-left: 0;
+    pointer-events: auto;
+  }
+
+  .itemReceipt {
+    grid-column: 3;
+    grid-row: 1;
+    pointer-events: auto;
+  }
+}

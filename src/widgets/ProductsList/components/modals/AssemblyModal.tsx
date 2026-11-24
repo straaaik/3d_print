@@ -23,7 +23,8 @@ import {
   Cpu,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { calcAssemblyTotals, round2 } from '../../helpers';
+import { calcAssemblyTotals } from '../../helpers';
+import { snapshotCatalogPart } from '../../../../shared/lib/productCalculation';
 import { formatCurrency } from '../../../../shared/lib/format';
 
 interface AssemblyModalProps {
@@ -120,21 +121,8 @@ export function AssemblyModal({
       const newPart: AssemblyPrintedPart = {
         id: `${localIdPrefix}-catalog-${nextLocalIdRef.current}`,
         product_id: prod.id,
-        name: prod.name,
-        weight_g: round2(prod.weight_g),
-        hours: prod.hours,
-        minutes: prod.minutes,
         quantity: 1,
-        filament_id: prod.filament_id,
-        filament_name: prod.filament_name,
-        filament_color: prod.filament_color,
-        printer_id: prod.printer_id,
-        printer_name: prod.printer_name,
-        base_cost: round2(prod.base_cost),
-        final_price: round2(prod.final_price),
-        stl_url: prod.stl_url,
-        stl_file_name: prod.stl_file_name,
-        stl_file_data: prod.stl_file_data,
+        ...snapshotCatalogPart(prod),
       };
       setParts((prev) => [...prev, newPart]);
     }

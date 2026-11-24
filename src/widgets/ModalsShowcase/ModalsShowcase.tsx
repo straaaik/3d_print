@@ -476,10 +476,12 @@ export function ModalsShowcase() {
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
               </div>
-              <div className="h-4 w-px bg-white/15" />
-              <span className="font-bold tracking-wider text-neutral-200 uppercase">
-                KUMO-CRM // MODAL COMPONENT SHOWCASE
-              </span>
+
+              <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
+                <span className="text-white font-bold">KUMO-CRM</span>
+                <span className="text-neutral-600">{'//'}</span>
+                <span className="text-neutral-400 hidden sm:inline uppercase">МОДАЛЬНЫЕ ОКНА</span>
+              </div>
               <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-mono">
                 {modalItems.length} КОМПОНЕНТОВ
               </span>

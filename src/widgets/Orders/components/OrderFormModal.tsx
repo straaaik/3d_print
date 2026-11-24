@@ -1534,7 +1534,7 @@ export function OrderFormModal({
                   <div className="flex items-center gap-2 font-mono text-xs">
                     <span className="text-[#71717a] uppercase tracking-wider font-medium">
 
-                      {activeTab === 'item' && (isIncome ? 'РАЗДЕЛ 01 · ИЗДЕЛИЕ, ТИРАЖ И ПАРАМЕТРЫ ПЕЧАТИ' : 'РАЗДЕЛ 01 · ДЕТАЛИ И КАТЕГОРИЯ РАСХОДА')}
+                      {activeTab === 'item' && (isIncome ? (multiItem ? 'РАЗДЕЛ 01 · СОСТАВ ЗАКАЗА' : 'РАЗДЕЛ 01 · ИЗДЕЛИЕ, ТИРАЖ И ПАРАМЕТРЫ ПЕЧАТИ') : 'РАЗДЕЛ 01 · ДЕТАЛИ И КАТЕГОРИЯ РАСХОДА')}
 
                       {activeTab === 'pricing' && (isIncome ? 'РАЗДЕЛ 02 · ФИНАНСЫ, СЕБЕСТОИМОСТЬ И ОПЛАТА' : 'РАЗДЕЛ 02 · СУММА ЗАТРАТ И ДАТА ПЛАТЕЖА')}
                       {activeTab === 'status' && 'РАЗДЕЛ 03 · СРОКИ СДАЧИ И СТАТУС ВЫПОЛНЕНИЯ'}

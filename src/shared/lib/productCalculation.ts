@@ -1,7 +1,29 @@
-import type { Filament, Printer, SavedCalculation, Settings } from '../types';
+import type { Filament, Printer, SavedCalculation, Settings, AssemblyPrintedPart } from '../types';
 import { addDraftItem, createCalculationDraft, draftItemInputs, emptyCalculatorForm,
   type CalculationDraft, type CalculatorFormDraft } from './calculationDraft';
-import { calculatePrintCost } from './formulas';
+import { calculatePrintCost, round2 } from './formulas';
+
+export function snapshotCatalogPart(product: SavedCalculation): Omit<AssemblyPrintedPart, 'id' | 'product_id' | 'quantity'> {
+  const quantity = Math.max(1, product.quantity || 1);
+  const durationMinutes = (product.hours * 60 + product.minutes) / quantity;
+  const hours = Math.floor(durationMinutes / 60);
+  return {
+    name: product.name,
+    weight_g: product.weight_g / quantity,
+    hours,
+    minutes: durationMinutes - hours * 60,
+    filament_id: product.filament_id,
+    filament_name: product.filament_name,
+    filament_color: product.filament_color,
+    printer_id: product.printer_id,
+    printer_name: product.printer_name,
+    base_cost: round2(product.base_cost / quantity),
+    final_price: round2(product.final_price / quantity),
+    stl_url: product.stl_url,
+    stl_file_name: product.stl_file_name,
+    stl_file_data: product.stl_file_data,
+  };
+}
 
 /** Compatible with calculator drafts; extra fields preserve legacy combined adjustments. */
 export interface ProductCalculatorForm extends CalculatorFormDraft {
@@ -39,6 +61,7 @@ export function productToCalculatorForm(product: SavedCalculation, filaments: Fi
     markup: String(product.markup_percent ?? snapshot?.markupPercent ?? snapshot?.settings?.default_markup_percent ?? ''),
     defect: String(product.defect_percent ?? snapshot?.defectPercent ?? snapshot?.settings?.default_defect_percent ?? ''),
     isOwnerLabor: product.is_owner_labor ?? snapshot?.isOwnerLabor ?? true,
+    laborMode: snapshot?.laborMode,
     isLaborPerUnit: product.is_labor_per_unit ?? snapshot?.isLaborPerUnit ?? false,
     discountType: discountFixed ? 'fixed' : 'percent',
     discountValue: String(discountFixed ? discountAmount : discountPercent),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseCalculatorNumber, resolveCalculatorSelection, resolveCalculatorLabor, calculatorPricingSnapshot } from '../src/features/calculate-cost/model/calculatorState';
+import { parseCalculatorNumber, resolveCalculatorSelection, resolveCalculatorLabor, resolveCalculatorPrinterRates, calculatorPricingSnapshot } from '../src/features/calculate-cost/model/calculatorState';
 import { calculateCost, recalculateAllProducts } from '../src/features/calculate-cost/model/calculate';
 import { resetPersistentKeys } from '../src/shared/lib/persistentStorage';
 import { getScopedStorageKey } from '../src/shared/lib/storageScope';
@@ -12,6 +12,25 @@ const settings: Settings = {
   default_markup_percent: 100, default_defect_percent: 5,
   enable_material_difficulty: false, is_owner_labor_default: true, is_labor_per_unit_default: true,
 };
+
+test('printer reference rates preserve zero electricity tariffs and still include equipment depreciation', () => {
+  const printer = { id: 'printer', name: 'Printer', power_w: 500, price: 30000, lifespan_hours: 6000 };
+  const rates = resolveCalculatorPrinterRates(printer, settings);
+  assert.deepEqual(rates, { electricityRate: 0, hourlyCost: 5 });
+  for (const hours of [0, 1, 3]) {
+    const result = calculateCost({ weightG: 0, hours, minutes: 0, laborMinutes: 0,
+      quantity: 3, filament: null, printer, settings });
+    assert.equal(result.electricityCost, 0);
+    assert.equal(result.depreciationCost, hours * rates.hourlyCost);
+  }
+});
+
+test('printer reference rates use the calculation default and the configured tariff without requiring a print time', () => {
+  const printer = { id: 'printer', name: 'Printer', power_w: 500, price: 30000, lifespan_hours: 6000 };
+  assert.deepEqual(resolveCalculatorPrinterRates(printer, null), { electricityRate: 4.89, hourlyCost: 7.45 });
+  assert.deepEqual(resolveCalculatorPrinterRates(printer, { ...settings, electricity_rate: 10 }), { electricityRate: 10, hourlyCost: 10 });
+  assert.deepEqual(resolveCalculatorPrinterRates(null, settings), { electricityRate: 0, hourlyCost: 0 });
+});
 
 test('saved zero overrides survive JSON storage and product recalculation', () => {
   const filament = { id: 'f', name: 'PLA', color: '#fff', price: 1000, weight_g: 1000 };

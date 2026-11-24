@@ -76,7 +76,7 @@ export default function SettingsPage() {
           <SettingsSkeleton />
         ) : (
           <InventoryCockpitShell
-            section="ПРОФИЛЬ И НАСТРОЙКИ"
+            section="НАСТРОЙКИ"
             sectionLabel="Профиль и настройки"
             icon={<Sliders className="h-full w-full" />}
             isExpanded={isExpanded}

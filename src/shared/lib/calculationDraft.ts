@@ -1,14 +1,20 @@
-import type { CustomCostItem, Filament, Printer, Settings } from '../types';
+import type { CustomCostItem, CustomCostMode, Filament, Printer, Settings } from '../types';
+import { isCostAccountingMode, resolveLaborAccountingMode } from './costAccounting';
 import type { CalculationProject } from '../types/foundation';
 import type { CalculateCostParams } from './formulas';
 import { parseCalculatorNumber, resolveCalculatorSelection } from '../../features/calculate-cost/model/calculatorState';
 import type { JsonStorage } from './versionedStorage';
+import type { AdjustmentControlState } from './calculatorOptions';
 
 export interface CalculatorFormDraft {
+  discountControl?: AdjustmentControlState;
+  urgencyControl?: AdjustmentControlState;
   agreedPrice?: string;
+  agreedPriceBasis?: string;
   discountExtraAmount?: string;
   urgencyExtraAmount?: string;
   preserveResourceSelection?: boolean;
+  laborMode?: CustomCostMode;
   weight: string; days: string; hours: string; minutes: string; quantity: string;
   filamentId: string; printerId: string; laborMinutes: string; laborRate: string;
   markup: string; defect: string; isOwnerLabor: boolean; isLaborPerUnit: boolean;
@@ -22,7 +28,17 @@ export interface CalculationDraftItem {
 }
 export interface CalculationDraft {
   version: 1; user_id: string; project: CalculationProject;
+  projectAgreedPriceBasis?: string;
   items: CalculationDraftItem[]; activeItemId: string; compareItemIds: string[];
+}
+
+/** Disclosure preferences are local UI state, not an edit to the catalog product. */
+export function calculatorFormSignature(form: CalculatorFormDraft): string {
+  const pricing = { ...form };
+  delete pricing.discountControl;
+  delete pricing.urgencyControl;
+  delete pricing.agreedPriceBasis;
+  return JSON.stringify(pricing);
 }
 
 export function emptyCalculatorForm(): CalculatorFormDraft {
@@ -38,6 +54,13 @@ export function createCalculationDraft(userId: string, form: CalculatorFormDraft
     urgency_percent: 0, urgency_amount: 0, agreed_price: null };
   const item: CalculationDraftItem = { id: newId(), name: 'Расчёт 1', productId: null, form: structuredClone(form) };
   return { version: 1, user_id: userId, project, items: [item], activeItemId: item.id, compareItemIds: [] };
+}
+
+/** Explicit zeros prevent workspace defaults from restoring values after a full reset. */
+export function resetCalculationDraft(userId: string, newId?: () => string): CalculationDraft {
+  return createCalculationDraft(userId, { ...emptyCalculatorForm(), weight: '0', laborMinutes: '0',
+    laborRate: '0', markup: '0', defect: '0', agreedPrice: '', discountExtraAmount: '0',
+    urgencyExtraAmount: '0', preserveResourceSelection: true }, newId);
 }
 
 export function addDraftItem(draft: CalculationDraft, newId: () => string = () => crypto.randomUUID(),
@@ -77,7 +100,9 @@ export function draftItemInputs(form: CalculatorFormDraft, filaments: Filament[]
     minutes: number(form.minutes, true), quantity: Math.max(1, number(form.quantity, true)),
     laborMinutes: form.laborMinutes === '' ? settings?.labor_time_minutes ?? 15 : number(form.laborMinutes, true),
     laborRatePerHour: form.laborRate === '' ? settings?.labor_rate_per_hour ?? 0 : number(form.laborRate),
-    isOwnerLabor: form.isOwnerLabor, isLaborPerUnit: form.isLaborPerUnit,
+    laborMode: form.laborMode,
+    isOwnerLabor: resolveLaborAccountingMode(form.isOwnerLabor, form.laborMode) === 'profit_only',
+    isLaborPerUnit: form.isLaborPerUnit,
     markupPercent: form.markup === '' ? undefined : number(form.markup),
     defectPercent: form.defect === '' ? undefined : number(form.defect),
     discountPercent: form.discountType === 'percent' ? number(form.discountValue) : 0,
@@ -96,6 +121,7 @@ export function draftItemInputs(form: CalculatorFormDraft, filaments: Filament[]
 export function isCalculationDraft(value: unknown, ownerId: string): value is CalculationDraft {
   if (!value || typeof value !== 'object') return false;
   const draft = value as Partial<CalculationDraft>;
+  if (draft.projectAgreedPriceBasis !== undefined && typeof draft.projectAgreedPriceBasis !== 'string') return false;
   if (draft.version !== 1 || draft.user_id !== ownerId || !draft.project || draft.project.user_id !== ownerId
     || typeof draft.project.id !== 'string' || typeof draft.project.name !== 'string'
     || !Array.isArray(draft.items) || draft.items.length === 0 || !Array.isArray(draft.compareItemIds)) return false;
@@ -109,10 +135,16 @@ export function isCalculationDraft(value: unknown, ownerId: string): value is Ca
     if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.name !== 'string'
       || (item.productId !== null && typeof item.productId !== 'string') || !item.form) return false;
     ids.add(item.id);
-    for (const key of ['agreedPrice', 'discountExtraAmount', 'urgencyExtraAmount'] as const) {
+    for (const key of ['agreedPrice', 'agreedPriceBasis', 'discountExtraAmount', 'urgencyExtraAmount'] as const) {
       if (item.form[key] !== undefined && typeof item.form[key] !== 'string') return false;
     }
     if (item.form.preserveResourceSelection !== undefined && typeof item.form.preserveResourceSelection !== 'boolean') return false;
+    if (item.form.laborMode !== undefined && !isCostAccountingMode(item.form.laborMode)) return false;
+    for (const control of [item.form.discountControl, item.form.urgencyControl]) {
+      if (control !== undefined && (!control || typeof control.enabled !== 'boolean' || !control.remembered
+        || !Number.isFinite(control.remembered.percent) || control.remembered.percent < 0
+        || !Number.isFinite(control.remembered.amount) || control.remembered.amount < 0)) return false;
+    }
     if (item.productRevision !== undefined && (!Number.isSafeInteger(item.productRevision) || item.productRevision < 0)) return false;
     if (item.productEditBaseline && (typeof item.productEditBaseline.name !== 'string'
       || !item.productEditBaseline.form || typeof item.productEditBaseline.form.weight !== 'string')) return false;

@@ -15,6 +15,7 @@ import { maintenanceStorage } from '../../shared/api/businessMaintenance';
 import { usePersistentState } from '../../shared/lib/usePersistentState';
 import { resetPersistentKeys } from '../../shared/lib/persistentStorage';
 import { resolveCalculatorLabor } from '../../features/calculate-cost/model/calculatorState';
+import { captureStorageScope } from '../../shared/lib/storageScope';
 
 interface DataContextType {
   filaments: Filament[];
@@ -51,6 +52,8 @@ interface DataContextType {
   calcPrinterId: string;
   setCalcPrinterId: (val: string) => void;
   calcLaborMinutes: string;
+  /** Raw override; an empty string keeps the draft linked to settings. */
+  calcLaborMinutesOverride: string;
   setCalcLaborMinutes: (val: string) => void;
   calcLaborRate: string;
   setCalcLaborRate: (val: string) => void;
@@ -114,6 +117,11 @@ interface DataContextType {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
+  const { currentUser } = useAuth();
+  return <ScopedDataProvider key={currentUser?.id}>{children}</ScopedDataProvider>;
+}
+
+function ScopedDataProvider({ children }: { children: React.ReactNode }) {
   const { showSuccess, showWarning } = useToast();
   const { currentUser, isLoading: isAuthLoading } = useAuth();
   const [filaments, setFilaments] = useState<Filament[]>([]);
@@ -261,6 +269,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
 
     void Promise.resolve().then(loadData);
+    const scope = captureStorageScope();
 
     const handleRefreshCalcs = async () => {
       try {
@@ -268,6 +277,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           api.getSavedCalculations(),
           api.getCollections(),
         ]);
+        if (!scope.isCurrent()) return;
         setSavedCalculations(calcs);
         setCollections(cols);
       } catch (err) {
@@ -282,6 +292,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           api.getSavedCalculations(),
           api.getCollections(),
         ]);
+        if (!scope.isCurrent()) return;
         setOrders(nextOrders);
         setSavedCalculations(calcs);
         setCollections(cols);
@@ -292,13 +303,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     const handleRefreshGoals = async () => {
       try {
-        setMonthlyGoals(await api.getMonthlyGoalsConfig());
+        const goals = await api.getMonthlyGoalsConfig();
+        if (scope.isCurrent()) setMonthlyGoals(goals);
       } catch (err) {
         console.error('Ошибка обновления целей в DataProvider:', err);
       }
     };
 
     const handleStorage = (event: StorageEvent) => {
+      if (!scope.isCurrent()) return;
       // A storage event already carries a persisted peer-tab update. Do not refetch
       // and write it back: inventory commits and legacy cloud caches would ping-pong.
       const storage = maintenanceStorage();
@@ -309,6 +322,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       else if (event.key === api.STORAGE_KEYS.MONTHLY_GOALS) setMonthlyGoals(readVersionedJson(storage, event.key, api.DEFAULT_MONTHLY_GOALS_CONFIG));
     };
     const handleMaintenance = () => {
+      if (!scope.isCurrent()) return;
       try {
         const backup = api.exportCompleteDataBackup();
         setFilaments(backup.filaments); setPrinters(backup.printers); setSettings(backup.settings);
@@ -337,17 +351,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // Автоматическое отслеживание статуса сети и автосинхронизация при восстановлении соединения
   useEffect(() => {
     if (isAuthLoading || !currentUser) return;
+    const scope = captureStorageScope();
     let wasOffline = !isOnline;
     let isChecking = false;
 
     const handleOnline = async () => {
       const isConnected = await api.checkSupabaseConnection();
+      if (!scope.isCurrent()) return;
       setIsOnline(isConnected);
       if (isConnected && wasOffline) {
         wasOffline = false;
         try {
           const syncResult = await api.syncLocalStorageToSupabase();
-          if (syncResult) {
+          if (scope.isCurrent() && syncResult) {
             setSettings(syncResult.settings);
             setFilaments(syncResult.filaments);
             setPrinters(syncResult.printers);
@@ -366,6 +382,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
     const handleOffline = () => {
       wasOffline = true;
+      if (!scope.isCurrent()) return;
       setIsOnline(false);
       showWarning('Работа в автономном режиме. Данные сохраняются только в браузере.');
     };
@@ -379,6 +396,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       isChecking = true;
       try {
         const currentOnline = await api.checkSupabaseConnection();
+        if (!scope.isCurrent()) return;
         if (currentOnline && !isOnline) {
           wasOffline = true;
           await handleOnline();
@@ -463,8 +481,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   };
 
   const restoreAllSavedCalculations = async (calculations: SavedCalculation[], options?: import('../../shared/lib/catalogCommands').CatalogRestoreOptions) => {
+    const scope = captureStorageScope();
     await api.restoreAllSavedCalculations(calculations, options);
-    setSavedCalculations(await api.getSavedCalculations());
+    scope.assertCurrent();
+    const products = await api.getSavedCalculations();
+    scope.assertCurrent();
+    setSavedCalculations(products);
   };
 
   // Коллекции
@@ -498,11 +520,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshConnection = async () => {
+    const scope = captureStorageScope();
     const onlineStatus = await api.checkSupabaseConnection();
+    scope.assertCurrent();
     setIsOnline(onlineStatus);
     if (onlineStatus) {
       // Синхронизируем локальные данные и обновляем состояние
       const syncResult = await api.syncLocalStorageToSupabase();
+      scope.assertCurrent();
       if (syncResult) {
         setSettings(syncResult.settings);
         setFilaments(syncResult.filaments);
@@ -521,7 +546,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshAllData = async () => {
+    const scope = captureStorageScope();
     await loadData();
+    if (!scope.isCurrent()) return;
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('refresh-orders-data'));
     }
@@ -557,10 +584,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   };
 
   const restoreBackup = async (input: unknown) => {
+    const scope = captureStorageScope();
     // Parse before any API call so malformed nested entities cannot partially
     // overwrite cloud or local data. The API validates again at its boundary.
     const snapshot: ParsedDataBackup = parseDataBackup(input);
     await api.restoreDatabaseSnapshot(snapshot);
+    scope.assertCurrent();
 
     if (snapshot.filaments !== undefined) setFilaments(snapshot.filaments);
     if (snapshot.printers !== undefined) setPrinters(snapshot.printers);
@@ -570,7 +599,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (snapshot.collections !== undefined) setCollections(snapshot.collections);
     if (snapshot.orders !== undefined) setOrders(snapshot.business ? projectInventoryOrders(snapshot.business, snapshot.orders) : snapshot.orders);
     if (snapshot.monthlyGoals !== undefined) setMonthlyGoals(snapshot.monthlyGoals);
-    setIsOnline(await api.checkSupabaseConnection());
+    const online = await api.checkSupabaseConnection();
+    scope.assertCurrent();
+    setIsOnline(online);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('3d-data-synchronized'));
@@ -611,6 +642,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         calcPrinterId,
         setCalcPrinterId,
         calcLaborMinutes,
+        calcLaborMinutesOverride: laborMinutesOverride,
         setCalcLaborMinutes,
         calcLaborRate,
         setCalcLaborRate,
@@ -673,5 +705,5 @@ export function useData() {
   if (context === undefined) {
     throw new Error('useData должен использоваться внутри DataProvider');
   }
-  return projected ? { ...context, ...projected } : context;
+  return { ...context, ...projected, legacyFilaments: context.filaments };
 }

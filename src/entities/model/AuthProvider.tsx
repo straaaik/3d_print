@@ -1,16 +1,17 @@
 'use client';
 /* eslint-disable @typescript-eslint/no-explicit-any -- Supabase schema types are not generated in this project yet. */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import type { AuthChangeEvent, Session, UserResponse } from '@supabase/supabase-js';
 import { User, RegistrationKey, UserRole } from '../../shared/types';
 import { createClient } from '@/lib/supabase/client';
 import * as authApi from '../../shared/api/authDb';
 import { registerAction, updateProfileAction, changePasswordAction, devLoginAction, getDevSessionAction, logoutAction } from '@/app/auth/actions';
-import { setStorageScope } from '../../shared/lib/storageScope';
+import { captureStorageScope, DEV_STORAGE_SCOPE, getStorageScope, setStorageScope } from '../../shared/lib/storageScope';
 import { createInitialAuthRenderState, reconcileDevSessionHydration, reconcilePartialProfileUser } from './authHydration';
 
 const DEV_FALLBACK_USER: User = {
-  id: 'dev-admin-id',
+  id: DEV_STORAGE_SCOPE,
   email: 'dev@kumocrm.pro',
   name: 'Kumo',
   role: 'admin',
@@ -78,52 +79,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const supabase = createClient();
 
-  // Загрузка данных профиля текущего пользователя
-  const loadProfile = useCallback(async (userId: string) => {
-    try {
-      const { data: profile, error } = await (supabase as any)
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .maybeSingle();
+  const profileRevision = useRef(0);
 
-      if (!profile) {
-        console.error('Профиль пользователя отсутствует. Проверьте auth-триггер Supabase.', error);
+  const loadProfile = useCallback(async (userId: string) => {
+    const revision = ++profileRevision.current;
+    if (getStorageScope() !== userId && getStorageScope() !== 'anonymous') {
+      setStorageScope(null);
+      setCurrentUser(null);
+      setUsers([]);
+      setRegistrationKeys([]);
+      setIsLoading(true);
+    }
+    try {
+      const { data: profile, error } = await supabase
+        .from('profiles').select('*').eq('id', userId).maybeSingle();
+      if (revision !== profileRevision.current) return;
+      if (error) throw error;
+      if (!profile?.is_active) {
         setStorageScope(null);
         setCurrentUser(null);
+        setUsers([]);
+        setRegistrationKeys([]);
         await supabase.auth.signOut();
         return;
       }
 
-      if (profile) {
-        if (profile.is_active) {
-          setStorageScope(profile.id);
-          setCurrentUser(profile as User);
-          // Если администратор, загружаем пользователей и ключи
-          if (profile.role === 'admin') {
-            const [allUsers, allKeys] = await Promise.all([
-              authApi.getProfiles(),
-              authApi.getRegistrationKeys(),
-            ]);
-            setUsers(allUsers);
-            setRegistrationKeys(allKeys);
-          }
-        } else {
-          // Пользователь заблокирован
-          setStorageScope(null);
-          setCurrentUser(null);
-          await supabase.auth.signOut();
-        }
+      setStorageScope(profile.id);
+      setCurrentUser(profile as User);
+      if (profile.role === 'admin') {
+        const [allUsers, allKeys] = await Promise.all([authApi.getProfiles(), authApi.getRegistrationKeys()]);
+        if (revision !== profileRevision.current) return;
+        setUsers(allUsers);
+        setRegistrationKeys(allKeys);
       } else {
-        setStorageScope(null);
-        setCurrentUser(null);
+        setUsers([]);
+        setRegistrationKeys([]);
       }
-    } catch (err) {
-      console.error('Ошибка загрузки профиля:', err);
-      setStorageScope(null);
-      setCurrentUser(null);
+    } catch (error) {
+      if (revision === profileRevision.current) console.error('Ошибка загрузки профиля:', error);
     } finally {
-      setIsLoading(false);
+      if (revision === profileRevision.current) setIsLoading(false);
     }
   }, [supabase]);
 
@@ -143,6 +138,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     const reconcileDevSession = async () => {
+      const revision = ++profileRevision.current;
       let hasServerSession = false;
       if (isDevelopment) {
         try {
@@ -152,7 +148,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (!isMounted) return;
+      if (!isMounted || revision !== profileRevision.current) return;
       const hydration = reconcileDevSessionHydration(hasServerSession, hasDevLocal);
       if (hydration.clearLocalHint && typeof window !== 'undefined') {
         localStorage.removeItem('3d_dev_session');
@@ -167,8 +163,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     // Первоначальная проверка пользователя
-    supabase.auth.getUser().then(async (res: any) => {
-      if (!isMounted) return;
+    const initialRevision = profileRevision.current;
+    supabase.auth.getUser().then(async (res: UserResponse) => {
+      if (!isMounted || initialRevision !== profileRevision.current) return;
       const user = res?.data?.user;
       if (user) {
         loadProfile(user.id);
@@ -176,33 +173,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await reconcileDevSession();
       }
     }).catch(async () => {
-      if (!isMounted) return;
+      if (!isMounted || initialRevision !== profileRevision.current) return;
       await reconcileDevSession();
     });
 
     // Подписка на события авторизации
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: any, session: any) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
       if (!isMounted) return;
       if (session?.user) {
         loadProfile(session.user.id);
       } else {
+        if (event === 'SIGNED_OUT') clearUnauthenticatedState();
         void reconcileDevSession();
       }
     });
 
     return () => {
       isMounted = false;
+      profileRevision.current += 1;
       subscription.unsubscribe();
     };
   }, [supabase, loadProfile]);
 
   // Обновление админских списков пользователей и ключей
   const refreshAuthData = async () => {
+    const scope = captureStorageScope();
     try {
       const [freshUsers, freshKeys] = await Promise.all([
         authApi.getProfiles(),
         authApi.getRegistrationKeys(),
       ]);
+      if (!scope.isCurrent()) return;
       setUsers(freshUsers);
       setRegistrationKeys(freshKeys);
 
@@ -213,7 +214,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .eq('id', currentUser.id)
           .single();
 
-        if (freshProfile && freshProfile.is_active) {
+        if (scope.isCurrent() && freshProfile?.is_active) {
           setStorageScope(freshProfile.id);
           setCurrentUser(freshProfile as User);
         }
@@ -249,13 +250,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Проверяем статус в profiles
-      const { data: profile } = await (supabase as any)
+      const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', data.user.id)
-        .single();
+        .maybeSingle();
 
-      if (profile && !profile.is_active) {
+      if (!profileError && !profile) {
+        await supabase.auth.signOut();
+        return { success: false, error: 'Профиль пользователя не найден' };
+      }
+      if (profileError) return { success: false, error: 'Не удалось проверить профиль. Повторите вход.' };
+      if (!profile?.is_active) {
         await supabase.auth.signOut();
         return { success: false, error: 'Ваш аккаунт заблокирован администратором' };
       }
@@ -265,11 +271,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .from('profiles')
         .update({ last_login_at: new Date().toISOString() })
         .eq('id', data.user.id);
-
-      if (profile) {
-        setStorageScope(profile.id);
-        setCurrentUser(profile as User);
-      }
 
       return { success: true };
     } catch (err: any) {
@@ -375,15 +376,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ВЫХОД ИЗ СИСТЕМЫ
   const logout = async () => {
+    profileRevision.current += 1;
+    setStorageScope(null);
+    setCurrentUser(null);
+    setUsers([]);
+    setRegistrationKeys([]);
     if (typeof window !== 'undefined') {
       localStorage.removeItem('3d_dev_session');
     }
     await logoutAction();
     await supabase.auth.signOut();
-    setStorageScope(null);
-    setCurrentUser(null);
-    setUsers([]);
-    setRegistrationKeys([]);
   };
 
   // ============================================================================

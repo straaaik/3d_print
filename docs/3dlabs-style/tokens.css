@@ -1,0 +1,44 @@
+:root {
+  /* Shared colors and geometry from the current interface. */
+  --labs-canvas: #0a0a0a;
+  --labs-sand: #d2ccbb;
+  --labs-paper: var(--labs-sand);
+  --labs-ink: #0a0a0a;
+  --labs-radius: 4px;
+  --labs-radius-pill: 9999px;
+  --labs-modal-blur: 4px;
+  --labs-cyan-primary: #0cb4e0;
+  --labs-cyan: #22d3ee;
+  --labs-emerald: #34d399;
+  --labs-amber: #fbbf24;
+  --labs-rose: #fb7185;
+
+  /* Portable aliases for surface and text roles. */
+  --labs-panel: #101010;
+  --labs-raised: #171717;
+  --labs-dialog-content: #18181c;
+  --labs-dialog-input: #141416;
+  --labs-dialog-input-line: #26262b;
+  --labs-text: var(--labs-sand);
+  --labs-text-secondary: color-mix(in srgb, var(--labs-sand) 78%, black);
+  --labs-text-muted: color-mix(in srgb, var(--labs-sand) 70%, black);
+  --labs-text-quiet: color-mix(in srgb, var(--labs-sand) 62%, black);
+  --labs-hairline: color-mix(in srgb, var(--labs-sand) 5%, transparent);
+  --labs-line: color-mix(in srgb, var(--labs-sand) 10%, transparent);
+  --labs-frame: color-mix(in srgb, var(--labs-sand) 15%, transparent);
+  --labs-hover-line: color-mix(in srgb, var(--labs-sand) 20%, transparent);
+  --labs-overlay: rgb(0 0 0 / 85%);
+  --labs-dialog-shadow: 0 20px 80px -15px rgb(0 0 0 / 90%);
+
+  --labs-sans: Inter, system-ui, sans-serif;
+  --labs-mono: "JetBrains Mono", ui-monospace, monospace;
+  --labs-gap-small: 8px;
+  --labs-gap: 12px;
+  --labs-pad: 16px;
+  --labs-gap-section: 24px;
+  --labs-workspace-max: 1500px;
+  --labs-motion-quick: 150ms;
+  --labs-motion-control: 180ms;
+  --labs-motion-dialog: 450ms;
+  --labs-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}

@@ -141,3 +141,51 @@ test('V3 validates the entire draft edit baseline and nested draft owner', () =>
   draft.items[0].productEditBaseline = { name: 'Before', form: { weight: '10' } as ReturnType<typeof emptyCalculatorForm> };
   assert.throws(() => parseDataBackup(createDataBackup(snapshot, business, draft)), /calculationDraft/);
 });
+
+function roundedOrder(status: Order['status'] = 'Не в работе') {
+  const business = bootstrapInventoryState(emptyFoundationState('alice'),
+    [{ id: 'filament', name: 'PLA', weight_g: 100, price: 1.5 }], []);
+  business.legacyOrders = []; business.legacyProducts = [];
+  const inputs = { weightG: 1, hours: 0, minutes: 0, laborMinutes: 0, quantity: 10,
+    agreedPrice: 10.03, filament: { id: 'filament', name: 'PLA', weight_g: 100, price: 1.5 }, printer: null, settings: null };
+  const result = calculatePrintCost(inputs);
+  const head: Order = { id: 'rounded', user_id: 'alice', date: '2026-10-01', type: 'income', title: 'Rounded',
+    amount: result.totalFinalPrice, cost: result.totalBaseCost, quantity: 10, payment: 0,
+    client: '', contact: '', deadline: '', status, notes: '' };
+  const item: OrderItem = { id: 'rounded-item', user_id: 'alice', created_at: at, name: head.title,
+    order_id: head.id, source_order_id: head.id, product_id: null, quantity: 10,
+    unit_cost: result.baseCostPerUnit, total_cost: result.totalBaseCost,
+    unit_price: result.finalPricePerUnit, total_price: result.totalFinalPrice, cost_provenance: 'estimate',
+    fulfilled_quantity: 0, production_quantity: 0, legacy_key: null,
+    snapshot: { version: 1, order: head, calculation: { inputs, result },
+      recipe: { version: 1, materials: [{ variant_id: 'filament', grams_per_unit: 0.1 }], non_material_unit_cost: 0, product_snapshot: null } } };
+  return applyBusinessOrderCommand(business, { kind: 'saveBusinessOrder', id: 'rounded-create', occurredAt: at,
+    isNew: true, expectedRevision: 0, order: head, items: [item] });
+}
+
+test('V3 accepts separately rounded unit price and estimated unit cost at quantity ten', () => {
+  const business = roundedOrder();
+  assert.equal(business.orderItems[0].unit_price, 1);
+  assert.equal(business.orderItems[0].total_price, 10.03);
+  assert.doesNotThrow(() => parseDataBackup(createDataBackup(snapshotFor(business), business), 'alice'));
+});
+
+test('V3 rounded validation still rejects corrupted totals that round to the same unit value', () => {
+  const business = roundedOrder();
+  for (const key of ['total_price', 'total_cost'] as const) {
+    const corrupt = structuredClone(business);
+    corrupt.orderItems[0][key] += 0.01;
+    if (key === 'total_cost') corrupt.legacyOrders![0].cost += 0.01;
+    assert.throws(() => parseDataBackup(createDataBackup(snapshotFor(corrupt), corrupt)), /financial totals/);
+  }
+});
+
+test('V3 keeps actual fractional unit basis precise after production', () => {
+  const business = roundedOrder('Готово');
+  assert.equal(business.orderItems[0].unit_cost, 0.0015);
+  assert.equal(business.orderItems[0].total_cost, 0.015);
+  assert.equal(business.legacyOrders![0].cost, 0.02);
+  assert.doesNotThrow(() => parseDataBackup(createDataBackup(snapshotFor(business), business), 'alice'));
+  const corrupt = structuredClone(business); corrupt.orderItems[0].unit_cost = 0;
+  assert.throws(() => parseDataBackup(createDataBackup(snapshotFor(corrupt), corrupt)), /financial totals/);
+});

@@ -94,8 +94,12 @@ export function PageLoadingOverlay({
             <span className="h-2 w-2 rounded-full bg-amber-500/80" />
             <span className="h-2 w-2 rounded-full bg-emerald-500/80" />
           </div>
-          <span className="h-3 w-px bg-white/15" aria-hidden="true" />
-          <span className="tracking-wider text-neutral-300">KUMO-CRM // LOADING</span>
+
+          <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
+            <span className="text-white font-bold">KUMO-CRM</span>
+            <span className="text-neutral-600">{'//'}</span>
+            <span className="text-neutral-400 uppercase">ЗАГРУЗКА</span>
+          </div>
         </div>
         <div className="px-4 py-14 text-center sm:px-8 sm:py-20">
           <div

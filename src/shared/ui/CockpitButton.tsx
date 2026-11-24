@@ -14,6 +14,7 @@ export interface CockpitButtonProps extends Omit<ButtonHTMLAttributes<HTMLButton
   size?: 'sm' | 'md';
   accentColor?: string;
   fullWidth?: boolean;
+  iconOnly?: boolean;
 }
 
 export const CockpitButton = React.forwardRef<HTMLButtonElement, CockpitButtonProps>(
@@ -34,12 +35,13 @@ export const CockpitButton = React.forwardRef<HTMLButtonElement, CockpitButtonPr
       tooltipSubtext,
       accentColor,
       fullWidth = false,
+      iconOnly = false,
       style,
       ...props
     },
     ref
   ) {
-    const sizeStyles = size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs';
+    const sizeStyles = iconOnly ? (size === 'sm' ? 'p-1.5 text-xs' : 'p-2 text-xs') : size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-2.5 py-1 text-xs';
 
     const buttonNode = (
       <button
@@ -75,7 +77,7 @@ export const CockpitButton = React.forwardRef<HTMLButtonElement, CockpitButtonPr
             }`}
           />
         )}
-        <span className="inline-flex items-center gap-1">
+        {!iconOnly && <span className="inline-flex items-center gap-1">
           <span
             className={`transition-colors duration-150 ${
               disabled
@@ -112,7 +114,7 @@ export const CockpitButton = React.forwardRef<HTMLButtonElement, CockpitButtonPr
           >
             ]
           </span>
-        </span>
+        </span>}
       </button>
     );
 

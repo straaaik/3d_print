@@ -1,9 +1,9 @@
 -- Disposable test database only. Minimal legacy snapshot implementation matching
 -- canonical delete/insert transaction order; production keeps its workshop logic.
 create table if not exists public.printers(id uuid primary key,user_id uuid,name text);
-create table if not exists public.settings(id uuid primary key,user_id uuid,currency text);
+create table if not exists public.settings(id uuid default gen_random_uuid() primary key,user_id uuid unique,currency text,updated_at timestamptz);
 create table if not exists public.collections(id uuid primary key,user_id uuid,name text);
-create table if not exists public.monthly_goals(id uuid primary key,user_id uuid,month_key text,target_amount numeric);
+create table if not exists public.monthly_goals(id uuid default gen_random_uuid() primary key,user_id uuid,month_key text,target_amount numeric,unique(user_id,month_key));
 create or replace function public.legacy_restore_database_snapshot_unlocked(p_snapshot jsonb)
 returns void language plpgsql security definer set search_path='' as $$
 declare relation_name text; owner_id uuid:=auth.uid();

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Calculator as CalcIcon } from 'lucide-react';
@@ -176,6 +176,8 @@ export function Tooltip({
         className={`inline-flex items-center ${wrapperClassName}`}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
+        onFocusCapture={handleMouseEnter}
+        onBlurCapture={handleMouseLeave}
       >
         {children}
       </div>
@@ -290,6 +292,7 @@ export function CustomTooltip({
   position = 'top',
   align = 'center',
 }: CustomTooltipProps) {
+  const tooltipId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const triggerRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{
@@ -348,11 +351,20 @@ export function CustomTooltip({
       updateCoords();
     };
 
+    const dismissOutside = (event: PointerEvent) => {
+      if (!triggerRef.current?.contains(event.target as Node)) setIsOpen(false);
+    };
+    const dismissEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setIsOpen(false); };
+
     window.addEventListener('scroll', handleScrollOrResize, true);
     window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('pointerdown', dismissOutside);
+    window.addEventListener('keydown', dismissEscape);
     return () => {
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('pointerdown', dismissOutside);
+      window.removeEventListener('keydown', dismissEscape);
     };
   }, [isOpen, updateCoords]);
 
@@ -360,7 +372,16 @@ export function CustomTooltip({
     <>
       <div
         ref={triggerRef}
-        className="inline-flex items-center cursor-help"
+        role="button" tabIndex={0} aria-label={`Справка: ${title}`} aria-expanded={isOpen}
+        aria-describedby={isOpen ? tooltipId : undefined}
+        className="inline-flex items-center cursor-help focus-visible:outline focus-visible:outline-1 focus-visible:outline-current"
+        onFocus={() => { updateCoords(); setIsOpen(true); }}
+        onBlur={() => setIsOpen(false)}
+        onClick={() => { updateCoords(); setIsOpen(true); }}
+        onKeyDown={event => {
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setIsOpen(false); }
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); updateCoords(); setIsOpen(value => !value); }
+        }}
         onMouseEnter={() => {
           updateCoords();
           setIsOpen(true);
@@ -374,6 +395,7 @@ export function CustomTooltip({
         <AnimatePresence>
           {isOpen && coords && (
             <motion.div
+              id={tooltipId} role="tooltip"
               initial={{
                 opacity: 0,
                 scale: 0.97,

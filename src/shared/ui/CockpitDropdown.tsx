@@ -40,6 +40,7 @@ export interface CockpitDropdownProps {
   showChevron?: boolean;
   usePortal?: boolean;
   portalZIndex?: number;
+  wrapOptionLabels?: boolean;
 }
 
 export function CockpitDropdown({
@@ -67,6 +68,7 @@ export function CockpitDropdown({
   showChevron = true,
   usePortal = false,
   portalZIndex,
+  wrapOptionLabels = false,
 }: CockpitDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -356,7 +358,7 @@ export function CockpitDropdown({
   const hasStatusDot = !multiSelect && !hideStatusDot && !LeadingIcon && Boolean(selectedOption?.color || selectedOption?.statusDotColor);
 
   return (
-    <div className={`relative inline-flex ${label || sublabel ? 'flex-col items-stretch w-full' : 'items-center'} ${variant === 'input' ? 'w-full' : ''} ${className}`} ref={containerRef}>
+    <div className={`relative inline-flex min-w-0 max-w-full ${label || sublabel ? 'flex-col items-stretch w-full' : 'items-center'} ${variant === 'input' ? 'w-full' : ''} ${className}`} ref={containerRef}>
       {/* Метки поля ввода */}
       {(label || sublabel) && (
         <div className="flex items-center justify-between gap-2 text-xs font-mono select-none mb-1.5">
@@ -378,7 +380,7 @@ export function CockpitDropdown({
         aria-expanded={isOpen}
         aria-controls={listboxId}
         aria-activedescendant={!isSearchEnabled && isOpen && activeOption ? getOptionId(activeOption) : undefined}
-        className={`${getButtonStyles()} ${buttonClassName} disabled:opacity-40 disabled:cursor-not-allowed`}
+        className={`${getButtonStyles()} min-w-0 max-w-full ${buttonClassName} disabled:opacity-40 disabled:cursor-not-allowed`}
       >
         <div className={`flex items-center gap-2 min-w-0 ${showChevron ? 'flex-1 justify-start' : 'w-full justify-center'} overflow-hidden`}>
           {/* Иконка слева (если передана явно или задана в выбранной опции) */}
@@ -401,13 +403,13 @@ export function CockpitDropdown({
             )
           )}
 
-          <span className="truncate font-mono text-xs text-neutral-200">
+          <span title={selectedOption?.label ?? placeholder} className="truncate font-mono text-xs text-neutral-200">
             {getDisplayText()}
           </span>
 
           {/* Рамочный бейдж параметра */}
           {!multiSelect && selectedOption?.badge && (
-            <span className="px-1.5 py-0.2 rounded border border-white/15 text-neutral-300 text-[9px] font-mono shrink-0 bg-white/5">
+            <span className="ml-auto px-1.5 py-0.2 rounded border border-white/15 text-neutral-300 text-[9px] font-mono shrink-0 bg-white/5">
               {selectedOption.badge}
             </span>
           )}
@@ -431,7 +433,7 @@ export function CockpitDropdown({
         const portalTop = targetRect ? (isPortalTop ? targetRect.top - portalHeight - 6 : targetRect.bottom + 6) : 0;
         let portalLeft = targetRect ? targetRect.left : 0;
         if (typeof window !== 'undefined' && targetRect) {
-          const numWidth = typeof portalWidth === 'number' ? portalWidth : targetRect.width;
+          const numWidth = Math.min(typeof portalWidth === 'number' ? portalWidth : targetRect.width, window.innerWidth - 32);
           if (portalLeft + numWidth > window.innerWidth - 16) {
             portalLeft = window.innerWidth - numWidth - 16;
           }
@@ -454,6 +456,7 @@ export function CockpitDropdown({
                         top: Math.max(12, portalTop),
                         left: portalLeft,
                         width: portalWidth || targetRect.width,
+                        maxWidth: 'calc(100vw - 32px)',
                         zIndex: portalZIndex ?? 99999,
                       }
                     : { width: dropdownWidth || undefined }
@@ -554,13 +557,16 @@ export function CockpitDropdown({
                               <opt.icon className="w-3.5 h-3.5 shrink-0 text-neutral-400 group-hover:text-white " />
                             )}
 
-                            <span className="truncate text-xs font-mono leading-none">
-                              {opt.label}
-                            </span>
+                            <div className="min-w-0 flex-1">
+                              <span title={opt.label} className={wrapOptionLabels ? 'block text-xs font-mono leading-relaxed whitespace-normal [overflow-wrap:anywhere]' : 'block truncate text-xs font-mono leading-none'}>
+                                {opt.label}
+                              </span>
+                              {wrapOptionLabels && opt.subtext && <span className="mt-1 block text-[10px] text-neutral-500 leading-relaxed whitespace-normal">{opt.subtext}</span>}
+                            </div>
 
                             {/* Рамочный бейдж параметра */}
                             {opt.badge && (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-mono shrink-0 border border-white/10 bg-white/5 text-neutral-400">
+                              <span className="ml-auto px-1.5 py-0.2 rounded text-[9px] font-mono shrink-0 border border-white/10 bg-white/5 text-neutral-400">
                                 {opt.badge}
                               </span>
                             )}

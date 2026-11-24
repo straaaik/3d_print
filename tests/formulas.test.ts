@@ -4,6 +4,48 @@ import { calculatePrintCost, round2 } from '../src/shared/lib/formulas';
 import { timeToHours } from '../src/shared/lib/format';
 import type { Filament, Printer, Settings } from '../src/shared/types';
 
+test('labor accounting supports markup, direct profit and pass-through cost independently of batch quantity', () => {
+  const inputs = { weightG: 100, hours: 0, minutes: 0, laborMinutes: 60, laborRatePerHour: 600,
+    markupPercent: 100, defectPercent: 0, quantity: 3, printer: null, settings: null,
+    filament: { id: 'pla', name: 'PLA', price: 1000, weight_g: 1000 } };
+  for (const isLaborPerUnit of [false, true]) {
+    const labor = isLaborPerUnit ? 1800 : 600;
+    for (const laborMode of ['cost_with_markup', 'profit_only', 'cost_no_markup'] as const) {
+      // Explicit mode also wins over a conflicting legacy flag.
+      const result = calculatePrintCost({ ...inputs, ...{ laborMode }, isLaborPerUnit, isOwnerLabor: true });
+      const expense = laborMode === 'profit_only' ? 0 : labor;
+      const price = 200 + labor * (laborMode === 'cost_with_markup' ? 2 : 1);
+      assert.equal(result.totalBaseCost, 100 + expense, laborMode);
+      assert.equal(result.totalFinalPrice, price, laborMode);
+      assert.equal(result.profitTotal, price - 100 - expense, laborMode);
+      assert.equal(result.isOwnerLabor, laborMode === 'profit_only', laborMode);
+    }
+  }
+  assert.equal(calculatePrintCost({ ...inputs, isOwnerLabor: false }).totalFinalPrice, 1400);
+  assert.equal(calculatePrintCost({ ...inputs, isOwnerLabor: true }).totalFinalPrice, 800);
+});
+
+test('pass-through labor composes with all service modes, adjustments and an agreed price', () => {
+  const inputs = { weightG: 100, hours: 0, minutes: 0, laborMinutes: 60, laborRatePerHour: 600,
+    laborMode: 'cost_no_markup' as const, markupPercent: 100, defectPercent: 0, quantity: 1,
+    printer: null, settings: null, filament: { id: 'pla', name: 'PLA', price: 1000, weight_g: 1000 },
+    urgencyPercent: 10, discountAmount: 68, customCostItems: [
+      { id: 'pass', name: 'Проходной расход', amount: 10, isEnabled: true, mode: 'cost_no_markup' as const },
+      { id: 'marked', name: 'Услуга с наценкой', amount: 20, isEnabled: true, mode: 'cost_with_markup' as const },
+      { id: 'profit', name: 'Услуга в прибыль', amount: 30, isEnabled: true, mode: 'profit_only' as const },
+    ] };
+  const calculated = calculatePrintCost(inputs);
+  assert.equal(calculated.totalBaseCost, 730);
+  assert.equal(calculated.baseRetailPrice, 880);
+  assert.equal(calculated.computedFinalPrice, 900);
+  assert.equal(calculated.profitTotal, 170);
+  const agreed = calculatePrintCost({ ...inputs, agreedPrice: 700 });
+  assert.equal(agreed.computedFinalPrice, 900);
+  assert.equal(agreed.totalFinalPrice, 700);
+  assert.equal(agreed.profitTotal, -30);
+  assert.equal(agreed.isBelowCost, true);
+});
+
 test('print calculation rejects negative and non-finite physical inputs', () => {
   for (const invalid of [-100, Number.NaN, Number.POSITIVE_INFINITY]) {
     const result = calculatePrintCost({

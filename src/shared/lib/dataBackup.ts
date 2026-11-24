@@ -170,7 +170,9 @@ function isSettings(value: unknown): value is Settings {
     && hasNumber(value, 'labor_rate_per_hour')
     && hasNumber(value, 'labor_time_minutes')
     && hasNumber(value, 'default_markup_percent')
-    && hasNumber(value, 'default_defect_percent');
+    && hasNumber(value, 'default_defect_percent')
+    && (value.default_discount_percent === undefined || (hasNumber(value, 'default_discount_percent')
+      && Number(value.default_discount_percent) >= 0 && Number(value.default_discount_percent) <= 100));
 }
 
 function isSavedCalculation(value: unknown, path: string): value is SavedCalculation {

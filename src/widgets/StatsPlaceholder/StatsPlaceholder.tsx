@@ -77,9 +77,11 @@ export function StatsPlaceholder({ onGoToCalculator }: StatsPlaceholderProps) {
 
       {/* Планируемые отчеты */}
       <div className="bg-neutral-950/90 border border-white/15 rounded-2xl p-5 sm:p-6 space-y-3">
-        <h3 className="text-xs font-bold text-neutral-400 uppercase tracking-wider">
-          KUMO CRM // ПЛАНИРУЕМЫЕ ОТЧЕТЫ И ГРАФИКИ
-        </h3>
+        <div className="flex items-center gap-2 font-mono text-xs text-neutral-300">
+          <span className="text-white font-bold">KUMO-CRM</span>
+          <span className="text-neutral-600">{'//'}</span>
+          <span className="text-neutral-400 uppercase">ПЛАНИРУЕМЫЕ ОТЧЕТЫ И ГРАФИКИ</span>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10 space-y-2">

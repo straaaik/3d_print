@@ -24,6 +24,9 @@ test('single editor renders full shared receipt, explicit controls and stored pr
     'Пересчитать по текущим ресурсам', 'Сохранить изменения', 'Отменить изменения']) {
     assert.ok(html.includes(label), label);
   }
+  assert.match(html, /aria-label="Учёт ручного труда"/);
+  assert.doesNotMatch(html, /Труд владельца в прибыль/);
+  for (const label of ['С наценкой', 'В прибыль', 'Без наценки']) assert.ok(html.includes(label), label);
   assert.equal(saves, 0);
 });
 

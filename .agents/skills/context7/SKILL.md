@@ -1,60 +1,14 @@
 ---
 name: context7
-description: Real-time, version-specific documentation retrieval using Upstash Context7. Use when looking up modern library APIs, SDK methods, framework updates (Next.js, React, Tailwind, Supabase, Motion), and code examples to prevent hallucinations and outdated syntax.
+description: "Retrieve version-specific library documentation when installed guides do not resolve an API, compatibility, or migration question."
 ---
 
 # Context7
 
-Context7 provides AI models with up-to-date, version-accurate documentation and code examples directly from library sources, eliminating hallucinated APIs and outdated patterns.
+Check the installed package version and available local guides first. Use Context7 for an unresolved API question, version-specific behavior, or migration guidance.
 
-## When to Apply
+Discover the actual available tools. With the current Context7 server, resolve the library using `resolve_library_id`, then query the relevant topic with `query_docs`; tool prefixes may differ by runtime. Use a library identifier already supplied by the user when appropriate.
 
-Use Context7 when:
-- Working with modern libraries whose APIs have changed in recent major versions (e.g. Next.js 15 App Router, Tailwind CSS v4, Motion v12, Supabase v2, Lucide React).
-- Implementing third-party SDK integrations (Stripe, OpenAI, Supabase, Cloudflare, Upstash).
-- Verifying exact method signatures, options, type definitions, and breaking changes.
+Ask a focused question with the package version and relevant API or error. Confirm retrieved guidance applies to the installed version. Do not read a whole manual when a relevant page answers the question.
 
----
-
-## MCP Server Integration
-
-When the Context7 MCP server is registered in your `mcp_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "context7": {
-      "command": "npx",
-      "args": ["-y", "@upstash/context7-mcp@latest"]
-    }
-  }
-}
-```
-
-### Context7 Tools
-- `context7_search_docs`: Search documentation across supported libraries for specific keywords or functions.
-- `context7_get_library_docs`: Retrieve the complete reference or guide for a specific topic within a library.
-
----
-
-## CLI Usage (`ctx7`)
-
-Context7 can also be queried on-demand from the terminal:
-
-```bash
-# Setup and authenticate
-npx ctx7 setup
-
-# Search library docs
-npx ctx7 docs search "framer-motion layoutId animate"
-npx ctx7 docs search "nextjs parallel routes intercepting"
-npx ctx7 docs search "supabase auth ssr nextjs cookies"
-```
-
----
-
-## Best Practices
-
-1. **Be Specific**: Include library name and version when querying (e.g., `nextjs@15 server-actions`, `motion@12 springs`).
-2. **Verify Before Coding**: If an API seems ambiguous or deprecated, fetch live context before generating code.
-3. **No Assumptions**: Do not rely on training cutoff knowledge for fast-evolving frameworks.
+If the server is unavailable, use the library's official documentation or installed guides. Do not install a CLI or modify MCP configuration merely to answer a documentation question. Report uncertainty if the available sources do not establish the behavior.

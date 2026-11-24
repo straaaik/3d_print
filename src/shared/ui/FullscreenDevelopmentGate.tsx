@@ -76,9 +76,11 @@ export function FullscreenDevelopmentGate({
               <span className="h-3 w-3 rounded-full border border-yellow-400/40 bg-yellow-500/80" />
               <span className="h-3 w-3 rounded-full border border-emerald-400/20 bg-emerald-500/40" />
             </div>
-            <span className="truncate text-xs font-bold tracking-wider text-neutral-300">
-              KUMO-CRM // FULLSCREEN RUNTIME
-            </span>
+            <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
+              <span className="text-white font-bold">KUMO-CRM</span>
+              <span className="text-neutral-600">{'//'}</span>
+              <span className="text-neutral-400 uppercase">FULLSCREEN</span>
+            </div>
           </div>
           <span className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-800/40 bg-amber-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-400">
             <Sparkles className="h-3 w-3" /> В РАЗРАБОТКЕ

@@ -26,12 +26,12 @@ test('getHubIconSrc возвращает правильные пути для в
   const sections = ['calculator', 'filaments', 'orders', 'printers', 'products', 'stats'];
 
   for (const section of sections) {
-    assert.equal(getHubIconSrc(section, 'cyber'), `/images/hub/cyber/${section}.png`);
-    assert.equal(getHubIconSrc(section, 'classic'), `/images/hub/classic/${section}.png`);
+    assert.equal(getHubIconSrc(section, 'cyber'), `/images/hub/cyber/${section}.webp`);
+    assert.equal(getHubIconSrc(section, 'classic'), `/images/hub/classic/${section}.webp`);
   }
 
   // При передаче неизвестного стиля переключается на безопасный дефолт
-  assert.equal(getHubIconSrc('calculator', 'unknown' as Parameters<typeof getHubIconSrc>[1]), '/images/hub/cyber/calculator.png');
+  assert.equal(getHubIconSrc('calculator', 'unknown' as Parameters<typeof getHubIconSrc>[1]), '/images/hub/cyber/calculator.webp');
 });
 
 test('HUB_ICON_STYLES содержит ровно 2 зарегистрированных стиля с описаниями и превью', () => {

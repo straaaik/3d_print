@@ -1,4 +1,4 @@
-import { productToCalculatorForm, calculatorFormToProductUpdates } from '../../../shared/lib/productCalculation';
+import { productToCalculatorForm, calculatorFormToProductUpdates, snapshotCatalogPart } from '../../../shared/lib/productCalculation';
 import { Filament, Printer, Settings, SavedCalculation } from '../../../shared/types';
 import {
   calculatePrintCost,
@@ -30,15 +30,18 @@ export function recalculateAllProducts(
   settings: Settings | null,
   targetIds?: string[]
 ): SavedCalculation[] {
-  const isTarget = (id: string) => !targetIds || targetIds.length === 0 || targetIds.includes(id);
+  const targets = new Set(targetIds);
+  const isTarget = (id: string) => targets.size === 0 || targets.has(id);
+  const filamentsById = new Map(filaments.map(item => [item.id, item]));
+  const printersById = new Map(printers.map(item => [item.id, item]));
 
   // 1. Сначала пересчитываем одиночные товары
   const updatedList: SavedCalculation[] = savedCalculations.map((item) => {
     if (item.type === 'assembly') return item;
     if (!isTarget(item.id)) return item;
 
-    const liveFilament = item.filament_id ? filaments.find((f) => f.id === item.filament_id) : null;
-    const livePrinter = item.printer_id ? printers.find((p) => p.id === item.printer_id) : null;
+    const liveFilament = item.filament_id ? filamentsById.get(item.filament_id) : null;
+    const livePrinter = item.printer_id ? printersById.get(item.printer_id) : null;
 
     if (!liveFilament && !livePrinter && !item.hours && !item.minutes && !item.weight_g) {
       return item;
@@ -54,6 +57,7 @@ export function recalculateAllProducts(
   });
 
   // 2. Затем пересчитываем составные сборки на основе обновленных деталей
+  const productsById = new Map(updatedList.map(item => [item.id, item]));
   const fullyUpdatedList: SavedCalculation[] = updatedList.map((item) => {
     if (item.type !== 'assembly') return item;
 
@@ -66,22 +70,11 @@ export function recalculateAllProducts(
     }
 
     const updatedParts = (item.assembly_parts || []).map((part) => {
-      const matchingSingle = updatedList.find((s) => s.id === part.product_id);
-      if (matchingSingle) {
-        const singleQty = Math.max(1, matchingSingle.quantity || 1);
-        return {
-          ...part,
-          name: matchingSingle.name,
-          filament_name: matchingSingle.filament_name,
-          filament_color: matchingSingle.filament_color,
-          printer_name: matchingSingle.printer_name,
-          base_cost: round2(matchingSingle.base_cost / singleQty),
-          final_price: round2(matchingSingle.final_price / singleQty),
-        };
-      }
+      const matchingSingle = part.product_id ? productsById.get(part.product_id) : undefined;
+      if (matchingSingle && matchingSingle.type !== 'assembly') return { ...part, ...snapshotCatalogPart(matchingSingle) };
 
-      const liveFilament = part.filament_id ? filaments.find((f) => f.id === part.filament_id) : null;
-      const livePrinter = part.printer_id ? printers.find((p) => p.id === part.printer_id) : null;
+      const liveFilament = part.filament_id ? filamentsById.get(part.filament_id) : null;
+      const livePrinter = part.printer_id ? printersById.get(part.printer_id) : null;
 
       if (liveFilament || livePrinter) {
         const res = calculateCost({

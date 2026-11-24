@@ -21,6 +21,7 @@ import type {
   Order
 } from '../types';
 import { timeToHours } from './format';
+import { resolveLaborAccountingMode } from './costAccounting';
 import { resolveMaterialDifficulty } from './materialDifficulty';
 import type { MaterialDifficultyConfig } from './materialDifficulty';
 
@@ -187,6 +188,7 @@ export interface DetailedCalculationResult {
   printFinalPrice: number;
 
   isOwnerLabor: boolean;
+  laborMode: CustomCostMode;
   isLaborPerUnit: boolean;
   laborMinutesPerUnit: number;
   effectiveLaborMinutes: number;
@@ -233,6 +235,7 @@ export interface CalculateCostParams {
   laborMinutes: number;
   laborRatePerHour?: number;
   isOwnerLabor?: boolean;
+  laborMode?: CustomCostMode;
   isLaborPerUnit?: boolean;
   markupPercent?: number;
   defectPercent?: number;
@@ -318,11 +321,13 @@ export function calculatePrintCost(params: CalculateCostParams): DetailedCalcula
   const effectiveLaborRate = laborRatePerHour !== undefined ? laborRatePerHour : (settings?.labor_rate_per_hour ?? 600);
   const laborCost = calcLaborCost(effectiveLaborMinutes, effectiveLaborRate);
 
-  // Личный труд владельца (идет в чистую прибыль, а не в расходную себестоимость)
-  const isOwnerLabor = customIsOwnerLabor !== undefined
+  const legacyOwnerLabor = customIsOwnerLabor !== undefined
     ? customIsOwnerLabor
     : (settings?.is_owner_labor_default ?? false);
+  const laborMode = resolveLaborAccountingMode(legacyOwnerLabor, params.laborMode);
+  const isOwnerLabor = laborMode === 'profit_only';
   const laborInCost = isOwnerLabor ? 0 : laborCost;
+  const laborNoMarkup = laborMode === 'cost_no_markup' ? laborCost : 0;
 
   // 7. Дополнительные расходы и услуги (разделение на себестоимость и прибыль)
   const customCostsBreakdown: CustomCostBreakdownItem[] = [];
@@ -381,8 +386,9 @@ export function calculatePrintCost(params: CalculateCostParams): DetailedCalcula
     effectiveMarkupPercent = settings?.default_markup_percent ?? 100;
   }
 
-  // Коэффициент наценки умножает всю сумму себестоимости (печать, брак, наемный труд и услуги в себестоимость)
-  const printFinalPrice = round2((totalBaseCost - customCostsNoMarkupTotal) * (1 + effectiveMarkupPercent / 100) + customCostsNoMarkupTotal);
+  // Pass-through labor and services are expenses, but receive no markup.
+  const noMarkupTotal = round2(customCostsNoMarkupTotal + laborNoMarkup);
+  const printFinalPrice = round2((totalBaseCost - noMarkupTotal) * (1 + effectiveMarkupPercent / 100) + noMarkupTotal);
 
   // 10. Базовая розничная цена (включает себестоимость с наценкой + личный труд в прибыль + услуги в прибыль)
   const baseRetailPrice = round2(printFinalPrice + (isOwnerLabor ? laborCost : 0) + customCostsProfitTotal);
@@ -437,6 +443,7 @@ export function calculatePrintCost(params: CalculateCostParams): DetailedCalcula
     printBaseSubtotal,
     printFinalPrice,
     isOwnerLabor,
+    laborMode,
     isLaborPerUnit,
     laborMinutesPerUnit: laborMinutes,
     effectiveLaborMinutes,

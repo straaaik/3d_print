@@ -5,12 +5,21 @@ import { createSecuredRedirect, createSecuredResponse, type SessionSecurityConte
 
 export async function updateSession(request: NextRequest, security: SessionSecurityContext) {
   let supabaseResponse = createSecuredResponse(request, security);
+  const pathname = request.nextUrl.pathname;
+  const isPublic = isPublicAuthPath(pathname);
+  const isDevSession = process.env.NODE_ENV === 'development' && request.cookies.get('3d_dev_session')?.value === 'true';
+  const redirect = (path: string) => {
+    const url = request.nextUrl.clone();
+    url.pathname = path;
+    url.search = '';
+    return createSecuredRedirect(url, supabaseResponse, security);
+  };
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!supabaseUrl || !supabaseAnonKey) {
-    return supabaseResponse;
+    return isPublic || isDevSession ? supabaseResponse : redirect('/login');
   }
 
   const supabase = createServerClient(
@@ -37,45 +46,23 @@ export async function updateSession(request: NextRequest, security: SessionSecur
   const { data: claimsData } = await supabase.auth.getClaims();
   const userId = typeof claimsData?.claims?.sub === 'string' ? claimsData.claims.sub : null;
 
-  const isDevSession = process.env.NODE_ENV === 'development' && request.cookies.get('3d_dev_session')?.value === 'true';
-  const isAuthenticated = Boolean(userId) || isDevSession;
-
-  const pathname = request.nextUrl.pathname;
-  if (isPublicAuthPath(pathname)) {
-    return supabaseResponse;
-  }
-
-  // Not logged in -> redirect to /login
-  if (!isAuthenticated) {
-    const url = request.nextUrl.clone();
-    url.pathname = '/login';
-    return createSecuredRedirect(url, supabaseResponse, security);
-  }
+  if (isPublic) return supabaseResponse;
+  if (!userId && !isDevSession) return redirect('/login');
 
   // Admin route protection & Active check
   if (userId) {
+    const isAdminPage = pathname === '/admin' || pathname.startsWith('/admin/');
     try {
-      const { data: profile } = await supabase
+      const { data: profile, error } = await supabase
         .from('profiles')
         .select('role, is_active')
         .eq('id', userId)
-        .single();
+        .maybeSingle();
 
-      if (profile) {
-        if (!profile.is_active) {
-          const url = request.nextUrl.clone();
-          url.pathname = '/login';
-          return createSecuredRedirect(url, supabaseResponse, security);
-        }
-
-        if (pathname.startsWith('/admin') && profile.role !== 'admin') {
-          const url = request.nextUrl.clone();
-          url.pathname = '/orders';
-          return createSecuredRedirect(url, supabaseResponse, security);
-        }
-      }
+      if (!error && !profile?.is_active) return redirect('/login');
+      if (isAdminPage && (!profile?.is_active || profile.role !== 'admin')) return redirect('/orders');
     } catch {
-      // If profiles query fails, let AuthGuard handle UX
+      if (isAdminPage) return redirect('/orders');
     }
   }
 

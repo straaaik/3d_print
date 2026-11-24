@@ -49,6 +49,7 @@ import {
   calculateOrdersSummaryKPI
 } from './helpers';
 import { usePersistentState } from '../../shared/lib/usePersistentState';
+import { getScopedStorageKey, getStorageScope } from '../../shared/lib/storageScope';
 
 export interface OrdersTableProps {
   isExpanded?: boolean;
@@ -159,12 +160,13 @@ export function OrdersTable({
 
   // Проверка черновика из каталога товаров
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const rawDraft = localStorage.getItem('draft_order_from_product');
+    if (!currentUser || getStorageScope() !== currentUser.id) return;
+    const key = getScopedStorageKey('draft_order_from_product');
+    const rawDraft = localStorage.getItem(key);
     if (rawDraft) {
+      localStorage.removeItem(key);
       try {
         const draft = JSON.parse(rawDraft);
-        localStorage.removeItem('draft_order_from_product');
 
         const today = new Date();
         const formattedDate = `${String(today.getDate()).padStart(2, '0')}.${String(today.getMonth() + 1).padStart(2, '0')}.${today.getFullYear()}`;
@@ -216,7 +218,7 @@ export function OrdersTable({
         console.error('Ошибка загрузки черновика заказа:', err);
       }
     }
-  }, [openOrder, showInfo]);
+  }, [currentUser, openOrder, showInfo]);
 
   // Закрытие контекстного меню при клике вне его, скролле или Escape
   useEffect(() => {

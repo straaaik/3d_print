@@ -278,8 +278,17 @@ export function parseBusinessBackup(value: unknown, ownerId?: string): Foundatio
         .reduce((sum, movement) => sum + movement.delta_quantity, 0);
       requireValid(allocated === reserved, 'orderItems reserved counter');
     }
-    requireValid(Math.abs(row.unit_cost * row.quantity - row.total_cost) < 0.011
-      && Math.abs(row.unit_price * row.quantity - row.total_price) < 0.011, 'orderItems financial totals');
+    const calculated = row.snapshot.calculation?.result;
+    // Estimates round the unit and batch independently. Actual inventory basis
+    // and legacy historical division remain precise, including fractions of a cent.
+    const close = (left: number, right: number) => Math.abs(left - right) < 1e-6;
+    const validCost = row.cost_provenance === 'estimate' && calculated
+      ? close(row.total_cost, calculated.totalBaseCost) && close(row.unit_cost, round2(row.total_cost / row.quantity))
+      : close(row.unit_cost * row.quantity, row.total_cost);
+    const validPrice = calculated
+      ? close(row.total_price, calculated.totalFinalPrice) && close(row.unit_price, round2(row.total_price / row.quantity))
+      : close(row.unit_price * row.quantity, row.total_price);
+    requireValid(validCost && validPrice, 'orderItems financial totals');
   }
   for (const variant of state.variants) {
     const movements = state.filamentMovements.filter(movement => movement.variant_id === variant.id);

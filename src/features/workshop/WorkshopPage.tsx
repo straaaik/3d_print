@@ -179,8 +179,11 @@ function Workspace({ userId }: { userId: string }) {
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
                 </div>
-                <div className="h-4 w-px bg-white/15" />
-                <span className="font-bold tracking-wider text-neutral-200">3D-LABS // МАСТЕРСКАЯ</span>
+                <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
+                <span className="text-white font-bold">KUMO-CRM</span>
+                <span className="text-neutral-600">{'//'}</span>
+                <span className="text-neutral-400 hidden sm:inline">МАСТЕРСКАЯ</span>
+                </div>
               </div>
               <span className="text-[10px] px-2 py-0.5 rounded bg-white/5 border border-white/10 text-neutral-400">
                 ЗАГРУЗКА
@@ -656,17 +659,16 @@ function Workspace({ userId }: { userId: string }) {
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80" />
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
               </div>
-              <div className="h-4 w-px bg-white/15" />
-              <h1 className="font-bold tracking-wider text-neutral-200 uppercase">
-                3D-LABS // МАСТЕРСКАЯ
-              </h1>
-              <span className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-800/40 text-emerald-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                ONLINE
-              </span>
+              <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
+                <h1 className="flex items-center gap-2">
+                <span className="text-white font-bold">KUMO-CRM</span>
+                <span className="text-neutral-600">{'//'}</span>
+                <span className="text-neutral-400 hidden sm:inline">МАСТЕРСКАЯ</span>
+                </h1>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
               <CockpitButton
                 icon={RotateCcw}
                 disabled={!canUndo}
@@ -819,7 +821,6 @@ function Workspace({ userId }: { userId: string }) {
           {/* 4. Нижняя панель телеметрии (Statusbar) */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-4 sm:px-5 py-2.5 font-mono text-[10px] text-neutral-500 select-none bg-neutral-950">
             <div className="flex items-center gap-3">
-              <span>DATABASE: SUPABASE CLOUD • CACHE: LOCALSTORAGE</span>
               <span className="text-neutral-700">|</span>
               <span role="status">{status}</span>
             </div>

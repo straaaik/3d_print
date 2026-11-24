@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { motion, AnimatePresence, type Variants } from 'motion/react';
+import React, { useState, useRef, useMemo } from 'react';
+import { motion, type Variants } from 'motion/react';
 import { Copy, Download, Printer, Check, X, Plus, Trash2, Eye, EyeOff } from 'lucide-react';
 import { formatCurrency } from '../../shared/lib/format';
-import { usePersistentState } from '../../shared/lib/usePersistentState';
-import { useReceiptTemplate } from '../../shared/lib/receiptTemplate';
+import { CockpitModal } from '../../shared/ui/CockpitModal';
+import { createClientReceiptRows, receiptRowsTotal, type ReceiptSpecRow } from './clientReceiptModel';
+import { useReceiptTemplate, type ReceiptTemplate } from '../../shared/lib/receiptTemplate';
 import { Tooltip } from '../../shared/ui/Tooltip';
 import { useToast } from '../../entities/model/ToastProvider';
 
@@ -21,6 +22,7 @@ export interface ClientReceiptModalProps {
   onClose: () => void;
   quantity: string;
   weightG: string;
+  itemName?: string;
   printerName: string;
   filamentName: string;
   currencySymbol: string;
@@ -57,6 +59,39 @@ export interface ReceiptPrintWindow {
 export type ReceiptAction = 'copy' | 'download' | 'print';
 type ReceiptClipboardPayload = Record<string, Blob | PromiseLike<Blob> | string | PromiseLike<string>>;
 type ReceiptRenderer = Pick<Required<ReceiptActionDependencies>, 'toBlob' | 'toPng'>;
+
+/** Export a fully visible document, independent of entry animations and editable controls. */
+export function createStableReceiptRenderer(renderer: ReceiptRenderer): ReceiptRenderer {
+  const withPaper = async <T,>(source: HTMLElement, render: (paper: HTMLElement) => Promise<T>): Promise<T> => {
+    const paper = source.cloneNode(true) as HTMLElement;
+    const sourceFields = source.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input,textarea');
+    const paperFields = paper.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input,textarea');
+    sourceFields.forEach((field, index) => {
+      const cloned = paperFields[index];
+      cloned.value = field.value;
+      if (cloned instanceof HTMLTextAreaElement) cloned.textContent = field.value;
+      else cloned.setAttribute('value', field.value);
+    });
+    paper.querySelectorAll('[data-export-hide="true"]').forEach(element => element.remove());
+    [paper, ...paper.querySelectorAll<HTMLElement>('*')].forEach(element => {
+      element.style.opacity = '1'; element.style.transform = 'none';
+      element.style.animation = 'none'; element.style.transition = 'none';
+    });
+    paper.id = '';
+    paper.setAttribute('aria-hidden', 'true'); paper.inert = true;
+    Object.assign(paper.style, { position: 'fixed', left: '-10000px', top: '0', width: `${source.offsetWidth}px`, maxWidth: 'none' });
+    document.body.appendChild(paper);
+    try { await document.fonts.ready; return await render(paper); }
+    finally { paper.remove(); }
+  };
+  const optionsFor = (options: { pixelRatio: number; cacheBust: boolean }) => ({ ...options,
+    // Static positioning also neutralizes copied logical inset properties in Chromium.
+    style: { position: 'static', opacity: '1', transform: 'none' } });
+  return {
+    toBlob: (node, options) => withPaper(node, paper => renderer.toBlob(paper, optionsFor(options))),
+    toPng: (node, options) => withPaper(node, paper => renderer.toPng(paper, optionsFor(options))),
+  };
+}
 
 export interface ReceiptActionDependencies {
   receiptNode: HTMLElement;
@@ -246,14 +281,7 @@ export async function performReceiptAction(action: ReceiptAction, dependencies: 
   });
 }
 
-export interface ReceiptSpecRow {
-  id: string;
-  name: string;
-  amount: number;
-  amountStr?: string;
-  isInformational?: boolean;
-  isHidden?: boolean;
-}
+export type { ReceiptSpecRow } from './clientReceiptModel';
 
 function ReceiptCloseButton({
   onClose,
@@ -326,22 +354,28 @@ const lineVariants: Variants = {
   },
 };
 
-export function ClientReceiptModal({
-  isOpen,
+export function ClientReceiptModal(props: ClientReceiptModalProps) {
+  const { template } = useReceiptTemplate();
+  return <CockpitModal isOpen={props.isOpen} onClose={props.onClose} title="Чек для клиента" frameless maxWidth="sm">
+    <ClientReceiptEditor {...props} template={template} />
+  </CockpitModal>;
+}
+
+function ClientReceiptEditor({
   onClose,
   quantity,
   weightG,
+  itemName,
+  template,
   printerName,
   filamentName,
   currencySymbol,
   result,
-}: ClientReceiptModalProps) {
+}: ClientReceiptModalProps & { template: ReceiptTemplate }) {
   const receiptRef = useRef<HTMLDivElement>(null);
   const [copiedImage, setCopiedImage] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const { showError } = useToast();
-  const { template } = useReceiptTemplate();
-
   // Неизменяемые реквизиты шапки (управляются строго через Настройки -> Шаблон чека)
   const companyParts: string[] = [];
   if (template.showCompanyName) {
@@ -358,126 +392,22 @@ export function ClientReceiptModal({
   const hasAnyHeaderContent = Boolean(storeName || showOrderNumber || showReceiptType || showOrderDate);
 
   // Редактируемые в модальном окне поля
-  const [orderNumber, setOrderNumber] = useState('');
-  const [orderDate, setOrderDate] = useState('');
-  const [customItemName, setCustomItemName] = usePersistentState('3d_calc_receipt_item_name', '');
-  const [productTitle, setProductTitle] = useState('');
-  const [printerAndFilament, setPrinterAndFilament] = useState('');
-  const [weightText, setWeightText] = useState('');
+  const [orderNumber] = useState(() => `№ 3DL-${crypto.randomUUID().slice(0, 8).toUpperCase()}`);
+  const [orderDate, setOrderDate] = useState(() => new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
+  const [productTitle, setProductTitle] = useState(() => itemName?.trim() || (Number(quantity) > 1 ? `Партия деталей (${quantity} шт.)` : '3D-печать детали'));
+  const [printerAndFilament, setPrinterAndFilament] = useState(() => `${printerName || '3D-печать'} · ${filamentName || 'Пластик'}`);
+  const [weightText, setWeightText] = useState(() => Number(weightG) > 0 ? `Вес партии: ~${weightG} г` : '');
   const [thanksText, setThanksText] = useState(() => template.thanksText);
   const [paymentDetails, setPaymentDetails] = useState(() => template.paymentDetails);
   const [showPaymentDetails, setShowPaymentDetails] = useState(() => template.showPaymentDetails);
-  const [showBarcode, setShowBarcode] = useState(() => template.showBarcode);
-  const [showPrinterAndFilament, setShowPrinterAndFilament] = useState(() => template.showPrinterAndFilament);
-  const [showWeight, setShowWeight] = useState(() => template.showWeight);
-  const [showUnitPrice, setShowUnitPrice] = useState(() => template.showUnitPrice);
+  const [showBarcode] = useState(() => template.showBarcode);
+  const [showPrinterAndFilament] = useState(() => template.showPrinterAndFilament);
+  const [showWeight] = useState(() => template.showWeight);
+  const [showUnitPrice] = useState(() => template.showUnitPrice);
 
   // Строки спецификации
-  const [specRows, setSpecRows] = useState<ReceiptSpecRow[]>([]);
+  const [specRows, setSpecRows] = useState<ReceiptSpecRow[]>(() => createClientReceiptRows(result, quantity, template.defaultHideSpecification));
   const [editingRowAmountId, setEditingRowAmountId] = useState<string | null>(null);
-
-  // Инициализация при открытии модального окна
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const randomSuffix =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID().slice(0, 8).toUpperCase()
-        : Math.random().toString(36).substring(2, 10).toUpperCase();
-    const nextOrderNumber = `№ 3DL-${randomSuffix}`;
-
-    const nextOrderDate = new Date().toLocaleString('ru-RU', {
-      timeZone: 'Europe/Moscow',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
-    const qtyNum = Math.max(1, parseInt(quantity, 10) || 1);
-    const clientTotal = result.totalFinalPrice;
-
-    const initialTitle =
-      customItemName.trim() || (qtyNum > 1 ? `Партия деталей (${quantity} шт.)` : '3D-печать детали');
-    const initialSubtitle = `${printerName || 'Bambu Lab X1-Carbon'} · ${filamentName || 'PETG Carbon Black'}`;
-    const initialWeight = weightG && Number(weightG) > 0 ? `Вес детали: ~${weightG} г` : '';
-
-    // Формирование начальных строк спецификации
-    const customCostsTotal = result.customCostsBreakdown.reduce((sum, c) => sum + c.totalAmount, 0);
-    const baseProductionCost = Math.max(
-      0,
-      clientTotal - customCostsTotal + (result.discountTotal > 0 ? result.discountTotal : 0)
-    );
-
-    const initialRows: ReceiptSpecRow[] = [];
-
-    // 1. Изготовление детали (основная строка, нельзя скрыть или удалить)
-    initialRows.push({
-      id: 'production',
-      name: `• Изготовление (${quantity} шт.)`,
-      amount: baseProductionCost,
-    });
-
-    // 2. Выбранные дополнительные услуги из калькулятора (только ' (за штуку)' если услуга за шт., иначе без суффикса)
-    result.customCostsBreakdown.forEach((service) => {
-      const suffix = service.isPerUnit ? ' (за штуку)' : '';
-      initialRows.push({
-        id: service.id,
-        name: `• ${service.name}${suffix}`,
-        amount: service.totalAmount,
-        isHidden: template.defaultHideSpecification,
-      });
-    });
-
-    // 3. Скидка на заказ
-    if (result.discountTotal > 0) {
-      initialRows.push({
-        id: 'discount',
-        name: '• Скидка на заказ',
-        amount: -result.discountTotal,
-        isHidden: template.defaultHideSpecification,
-      });
-    }
-
-    queueMicrotask(() => {
-      setThanksText(template.thanksText);
-      setPaymentDetails(template.paymentDetails);
-      setShowPaymentDetails(template.showPaymentDetails);
-      setShowBarcode(template.showBarcode);
-      setShowPrinterAndFilament(template.showPrinterAndFilament);
-      setShowWeight(template.showWeight);
-      setShowUnitPrice(template.showUnitPrice);
-      setOrderNumber(nextOrderNumber);
-      setOrderDate(nextOrderDate);
-      setProductTitle(initialTitle);
-      setPrinterAndFilament(initialSubtitle);
-      setWeightText(initialWeight);
-      setSpecRows(initialRows);
-      setEditingRowAmountId(null);
-    });
-  }, [isOpen, quantity, weightG, printerName, filamentName, result, customItemName, template]);
-
-  // Закрытие по Escape
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  // Блокировка прокрутки фона при открытой модалке
-  useEffect(() => {
-    if (isOpen) {
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-      return () => {
-        document.body.style.overflow = originalOverflow;
-      };
-    }
-  }, [isOpen]);
 
   // Сумма всех скрытых услуг (не информационных и не изготовления), которая переходит в изготовление
   const hiddenAbsorptionSum = useMemo(() => {
@@ -487,12 +417,7 @@ export function ClientReceiptModal({
   }, [specRows]);
 
   // Автоматический подсчет итога по строкам спецификации (исключая информационные)
-  const autoCalculatedTotal = useMemo(() => {
-    return specRows.reduce((sum, row) => {
-      if (row.isInformational) return sum;
-      return sum + (Number(row.amount) || 0);
-    }, 0);
-  }, [specRows]);
+  const autoCalculatedTotal = useMemo(() => receiptRowsTotal(specRows), [specRows]);
 
   const effectiveTotal = autoCalculatedTotal;
   const qtyNum = Math.max(1, parseInt(quantity, 10) || 1);
@@ -575,7 +500,7 @@ export function ClientReceiptModal({
     await performReceiptAction('copy', {
       receiptNode: receiptRef.current,
       orderNumber,
-      loadRenderer: () => import('html-to-image'),
+      loadRenderer: async () => createStableReceiptRenderer(await import('html-to-image')),
       clipboard: navigator.clipboard,
       createClipboardItem: (items) => new ClipboardItem(items),
       downloadPng: (dataUrl) => downloadReceiptPng(dataUrl, orderNumber),
@@ -597,7 +522,7 @@ export function ClientReceiptModal({
     await performReceiptAction('download', {
       receiptNode: receiptRef.current,
       orderNumber,
-      loadRenderer: () => import('html-to-image'),
+      loadRenderer: async () => createStableReceiptRenderer(await import('html-to-image')),
       downloadPng: (dataUrl) => downloadReceiptPng(dataUrl, orderNumber),
       openPrintWindow: () => window.open('', '_blank') as unknown as ReceiptPrintWindow | null,
       setIsExporting,
@@ -613,7 +538,7 @@ export function ClientReceiptModal({
     await performReceiptAction('print', {
       receiptNode: receiptRef.current,
       orderNumber,
-      loadRenderer: () => import('html-to-image'),
+      loadRenderer: async () => createStableReceiptRenderer(await import('html-to-image')),
       downloadPng: (dataUrl) => downloadReceiptPng(dataUrl, orderNumber),
       openPrintWindow: () => window.open('', '_blank') as unknown as ReceiptPrintWindow | null,
       setIsExporting,
@@ -622,26 +547,11 @@ export function ClientReceiptModal({
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          {/* Полупрозрачный оверлей */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/80 backdrop-blur-sm"
-          />
-
           <motion.div
             variants={stickerVariants}
             initial="hidden"
             animate="visible"
             exit="exit"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="client-receipt-title"
             className="relative z-10 my-auto flex flex-col items-center gap-3 select-none"
             style={{ transformOrigin: 'top center' }}
           >
@@ -716,7 +626,6 @@ export function ClientReceiptModal({
                     value={productTitle}
                     onChange={(e) => {
                       setProductTitle(e.target.value);
-                      setCustomItemName(e.target.value);
                     }}
                     placeholder="Название детали"
                     aria-label="Название детали"
@@ -739,8 +648,8 @@ export function ClientReceiptModal({
                       type="text"
                       value={weightText}
                       onChange={(e) => setWeightText(e.target.value)}
-                      placeholder="Вес детали (напр. Вес детали: ~250 г)"
-                      aria-label="Вес детали"
+                      placeholder="Вес партии (напр. Вес партии: ~250 г)"
+                      aria-label="Вес партии"
                       className="w-full font-mono text-[9px] text-[#525252] bg-transparent border-b border-transparent hover:border-black/25 focus:border-black/70 focus:bg-black/5 outline-none px-0.5 rounded-xs transition-colors"
                     />
                   )}
@@ -1032,8 +941,5 @@ export function ClientReceiptModal({
               </div>
             </motion.div>
           </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
   );
 }

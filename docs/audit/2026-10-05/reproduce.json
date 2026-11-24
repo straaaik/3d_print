@@ -1,0 +1,29 @@
+{
+  "lateCloudResponseWritesIntoNewAccount": {
+    "confirmed": true,
+    "cacheOfB": [
+      {
+        "id": "filament-a",
+        "user_id": "user-a",
+        "name": "Private material of A",
+        "weight_g": 1000,
+        "price": 1000
+      }
+    ]
+  },
+  "assemblyResourceMismatch": {
+    "catalogPartWeight": 100,
+    "recipeGrams": 200,
+    "catalogPartHours": 2,
+    "sourcePartHours": 4,
+    "orderStats": {
+      "weightG": 100,
+      "printHours": 2
+    }
+  },
+  "authFailureTreatedAsOffline": {
+    "confirmed": true,
+    "returnedName": "Saved with invalid auth",
+    "storedInActiveScope": true
+  }
+}

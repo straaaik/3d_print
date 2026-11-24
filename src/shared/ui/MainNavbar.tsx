@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { PageTransitionLink as Link } from './page-transition/PageTransitionLink';
 import { usePathname } from 'next/navigation';
 import { usePageRouter as useRouter } from './page-transition/PageTransitionLink';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react';
 import { useAuth } from '../../entities/model/AuthProvider';
 import {
   ChevronDown,
@@ -15,6 +15,7 @@ import {
   LayoutGrid
 } from 'lucide-react';
 import { StableNavLabel } from './StableNavLabel';
+import { useGlitchText } from './useGlitchText';
 
 export interface MainNavbarProps {
   className?: string;
@@ -24,9 +25,8 @@ export interface MainNavbarProps {
   onNavigate?: (href: string) => boolean | Promise<boolean>;
 }
 
-// 6 основных рабочих разделов
+// 7 основных рабочих разделов
 const NAV_ITEMS = [
-  { id: 'workshop', label: 'Мастерская', href: '/workshop' },
   {
     id: 'orders',
     label: 'Заказы',
@@ -57,7 +57,116 @@ const NAV_ITEMS = [
     label: 'Принтеры',
     href: '/printers',
   },
+  {
+    id: 'workshop',
+    label: 'Мастерская',
+    href: '/workshop',
+  },
 ];
+
+interface MainNavItemProps {
+  item: (typeof NAV_ITEMS)[number];
+  isActive: boolean;
+  onNavigate?: (href: string) => boolean | Promise<boolean>;
+  onTabChange?: (tabId: string) => void;
+  handleClick: (e: React.MouseEvent, href: string) => Promise<void>;
+}
+
+function MainNavItem({
+  item,
+  isActive,
+  onNavigate,
+  onTabChange,
+  handleClick,
+}: MainNavItemProps) {
+  const [isHovered, setIsHovered] = useState(false);
+  const shouldReduceMotion = useReducedMotion();
+  const { displayText, trigger, reset } = useGlitchText(item.label, { duration: 2.0 });
+  const linkClass = "relative px-3.5 py-1.5 text-xs font-mono tracking-wider flex items-center focus:outline-none cursor-pointer group";
+
+  // Скобки всегда присутствуют у активной страницы, а у неактивных появляются при наведении
+  const showBrackets = isActive || isHovered;
+  const bracketTransition: Transition = shouldReduceMotion
+    ? { duration: 0 }
+    : {
+        duration: 2.0,
+        ease: [0.16, 1, 0.3, 1],
+      };
+
+  return (
+    <Link
+      href={item.href}
+      aria-label={item.label}
+      aria-current={isActive ? 'page' : undefined}
+      onMouseEnter={() => {
+        setIsHovered(true);
+        if (!isActive) trigger();
+      }}
+      onMouseLeave={() => {
+        setIsHovered(false);
+        if (!isActive) reset();
+      }}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        if (onNavigate) {
+          void handleClick(e, item.href);
+          return;
+        }
+        if (onTabChange && item.id !== 'workshop') {
+          e.preventDefault();
+          onTabChange(item.id);
+          return;
+        }
+      }}
+      className={linkClass}
+    >
+      {/* Открывающая скобка: синхронно с глитчем плавно въезжает слева за 2 секунды */}
+      <span className="relative inline-flex items-center justify-center font-mono mr-0.5 text-cyan-400 font-bold select-none">
+        <span aria-hidden="true" className="invisible select-none">
+          [
+        </span>
+        <motion.span
+          initial={false}
+          animate={
+            showBrackets
+              ? { opacity: 1, x: 0, scale: 1 }
+              : { opacity: 0, x: -8, scale: 0.8 }
+          }
+          transition={bracketTransition}
+          aria-hidden="true"
+          className="absolute inset-0 flex items-center justify-center select-none"
+        >
+          [
+        </motion.span>
+      </span>
+
+      {/* Текст ссылки (если выбрана эта страница — анимации глича нет) */}
+      <StableNavLabel isActive={isActive} glitchText={isActive ? undefined : displayText}>
+        {item.label}
+      </StableNavLabel>
+
+      {/* Закрывающая скобка: синхронно с глитчем плавно въезжает справа за 2 секунды */}
+      <span className="relative inline-flex items-center justify-center font-mono ml-0.5 text-cyan-400 font-bold select-none">
+        <span aria-hidden="true" className="invisible select-none">
+          ]
+        </span>
+        <motion.span
+          initial={false}
+          animate={
+            showBrackets
+              ? { opacity: 1, x: 0, scale: 1 }
+              : { opacity: 0, x: 8, scale: 0.8 }
+          }
+          transition={bracketTransition}
+          aria-hidden="true"
+          className="absolute inset-0 flex items-center justify-center select-none"
+        >
+          ]
+        </motion.span>
+      </span>
+    </Link>
+  );
+}
 
 export function MainNavbar({ className = '', activeTab, onTabChange, onNavigate }: MainNavbarProps) {
   const pathname = usePathname();
@@ -226,58 +335,16 @@ export function MainNavbar({ className = '', activeTab, onTabChange, onNavigate 
         <nav
           className="bg-neutral-950/85 border border-white/15 p-1 rounded-xl flex items-center justify-center gap-0.5 shadow-2xl backdrop-blur-xl flex-wrap"
         >
-          {NAV_ITEMS.map((item) => {
-            const isActive = activeId === item.id;
-            const linkClass = "relative px-3.5 py-1.5 text-xs font-mono tracking-wider flex items-center focus:outline-none cursor-pointer group";
-
-            const content = (
-              <>
-                {/* Открывающая скобка (меняет только цвет и жирность) */}
-                <span
-                  className={`mr-0.5 font-mono ${
-                    isActive ? 'text-cyan-400 font-bold' : 'text-neutral-600 group-hover:text-cyan-400'
-                  }`}
-                >
-                  [
-                </span>
-
-                {/* Текст ссылки (меняет только цвет и жирность) */}
-                <StableNavLabel isActive={isActive}>{item.label}</StableNavLabel>
-
-                {/* Закрывающая скобка (меняет только цвет и жирность) */}
-                <span
-                  className={`ml-0.5 font-mono ${
-                    isActive ? 'text-cyan-400 font-bold' : 'text-neutral-600 group-hover:text-cyan-400'
-                  }`}
-                >
-                  ]
-                </span>
-              </>
-            );
-
-            return (
-              <Link
-                key={item.id}
-                href={item.href}
-                aria-current={isActive ? 'page' : undefined}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                  if (onNavigate) {
-                    handleClick(e, item.href);
-                    return;
-                  }
-                  if (onTabChange && item.id !== 'workshop') {
-                    e.preventDefault();
-                    onTabChange(item.id);
-                    return;
-                  }
-                }}
-                className={linkClass}
-              >
-                {content}
-              </Link>
-            );
-          })}
+          {NAV_ITEMS.map((item) => (
+            <MainNavItem
+              key={item.id}
+              item={item}
+              isActive={activeId === item.id}
+              onNavigate={onNavigate}
+              onTabChange={onTabChange}
+              handleClick={handleClick}
+            />
+          ))}
         </nav>
 
       </div>

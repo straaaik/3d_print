@@ -155,6 +155,9 @@ export interface Settings {
   is_owner_labor_default?: boolean; // По умолчанию личный труд в прибыль
   is_labor_per_unit_default?: boolean; // По умолчанию труд за штуку
   min_order_price?: number; // Минимальная стоимость заказа / печати (0 = выключено, напр. 300 ₽)
+  default_discount_percent?: number;
+  /** Client-only status: discount awaits the settings migration. Never sent to Supabase. */
+  discount_local_only?: boolean;
   default_urgency_percent?: number; // Процент наценки за срочность по умолчанию (напр. 25%)
   enable_material_difficulty?: boolean; // Учитывать категорию сложности пластика
   material_multipliers?: Record<string, number>; // Наценки по группам материалов (PLA: 100%, ABS: 120%, TPU: 140%, Nylon: 170%)

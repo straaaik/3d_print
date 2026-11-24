@@ -6,6 +6,7 @@ import { SettingsWorkspaceNav } from '../src/widgets/SettingsForm/components/Set
 import { AdminWorkspaceNav } from '../src/widgets/Admin/components/AdminWorkspaceNav';
 import { InventoryWindowControls } from '../src/widgets/InventoryCockpit/InventoryCockpitShell';
 import { StableNavLabel } from '../src/shared/ui/StableNavLabel';
+import { scrambleText } from '../src/shared/ui/useGlitchText';
 import { FullscreenDevelopmentGate } from '../src/shared/ui/FullscreenDevelopmentGate';
 import {
   CockpitContentTransition,
@@ -162,7 +163,8 @@ test('workspace tab labels reserve their active width so the navigation shell do
 
   assert.match(html, /class="grid/);
   assert.match(html, /aria-hidden="true"/);
-  assert.equal((html.match(/Статистика/g) ?? []).length, 2);
+  assert.equal((html.match(/Статистика/g) ?? []).length, 3);
+  assert.match(html, /class="sr-only">Статистика/);
 });
 
 test('managed workspace panel exposes ready content without a local animation or fallback completion', () => {
@@ -175,4 +177,31 @@ test('managed workspace panel exposes ready content without a local animation or
   assert.match(html, /data-cockpit-panel="calculator"/);
   assert.doesNotMatch(html, /opacity:|transform:/);
   assert.equal(completed, 0);
+});
+
+test('scrambleText preserves string length, never contains brackets, and resolves to original text at completion', () => {
+  const navLabels = ['Заказы', 'Статистика', 'Калькулятор', 'Товары', 'Филаменты', 'Принтеры', 'Мастерская'];
+
+  for (const label of navLabels) {
+    const scrambledEarly = scrambleText(label, 0.1);
+    assert.equal(scrambledEarly.length, label.length);
+    assert.doesNotMatch(scrambledEarly, /\[|\]/);
+
+    const scrambledMid = scrambleText(label, 0.5);
+    assert.equal(scrambledMid.length, label.length);
+    assert.doesNotMatch(scrambledMid, /\[|\]/);
+
+    const resolved = scrambleText(label, 1.0);
+    assert.equal(resolved, label);
+  }
+});
+
+test('StableNavLabel displays glitch text while preserving original text in bold measurement slot', () => {
+  const html = renderToStaticMarkup(
+    <StableNavLabel isActive={false} glitchText="!7#$90">Заказы</StableNavLabel>,
+  );
+
+  assert.match(html, /!/);
+  assert.match(html, /7/);
+  assert.match(html, /aria-hidden="true"[^>]*>Заказы/);
 });

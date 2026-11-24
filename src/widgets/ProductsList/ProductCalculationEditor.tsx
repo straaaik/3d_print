@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import { motion, MotionConfig } from 'motion/react';
 import type { CustomCostItem, Filament, Printer, SavedCalculation, Settings } from '../../shared/types';
 import { productToCalculatorForm, calculatorFormToProductUpdates,
   type ProductCalculatorForm } from '../../shared/lib/productCalculation';
@@ -10,8 +10,10 @@ import { CalculationReceipt } from '../../shared/ui/CalculationReceipt';
 import { CockpitButton } from '../../shared/ui/CockpitButton';
 import { CockpitDropdown } from '../../shared/ui/CockpitDropdown';
 import { NumberInput } from '../../shared/ui/NumberInput';
-import { Input } from '../../shared/ui/Input';
+import { StatCardAction, StatTextInput } from '../../shared/ui/StatCard';
 import { Checkbox } from '../../shared/ui/Checkbox';
+import { AccountingModeToggle } from '../../shared/ui/AccountingModeToggle';
+import { resolveLaborAccountingMode } from '../../shared/lib/costAccounting';
 
 export interface ProductCalculationEditorProps {
   product: SavedCalculation;
@@ -33,9 +35,6 @@ export interface ProductCalculationEditorProps {
 
 const EMPTY_FILAMENTS: Filament[] = [];
 const EMPTY_PRINTERS: Printer[] = [];
-const modes = [{ value: 'profit_only', label: 'Только в прибыль' },
-  { value: 'cost_with_markup', label: 'В себестоимость с наценкой' },
-  { value: 'cost_no_markup', label: 'В себестоимость без наценки' }];
 const adjustments = [{ value: 'percent', label: 'Процент' }, { value: 'fixed', label: 'Сумма' }];
 
 /** Local draft only; catalog writes happen exclusively through the awaited Save callback. */
@@ -109,7 +108,7 @@ export function ProductCalculationEditor({ product, filaments = EMPTY_FILAMENTS,
   });
   const numeric = (key: keyof ProductCalculatorForm, label: string, options?: { min?: number; max?: number; allowEmpty?: boolean }) => {
     const value = form[key] as string;
-    return <NumberInput key={key} id={`${fieldPrefix}-${key}`} label={label}
+    return <NumberInput variant="stat" key={key} id={`${fieldPrefix}-${key}`} label={label}
       value={value === '' ? null : Number(value)} min={options?.min ?? 0} max={options?.max}
       allowEmpty={options?.allowEmpty} disabled={saving}
       onChange={next => update({ [key]: next === null ? '' : String(next) })} />;
@@ -134,20 +133,21 @@ export function ProductCalculationEditor({ product, filaments = EMPTY_FILAMENTS,
     setForm(restored); setBaseline(restored); setRecalculate(false); setError(''); setNotice('');
   };
 
-  return <MotionConfig reducedMotion="user"><div ref={editorRef} data-product-editor={product.id}
-    className="space-y-4 font-mono text-xs text-white" onKeyDown={event => {
+  return <MotionConfig reducedMotion="user"><motion.div ref={editorRef} data-product-editor={product.id}
+    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.18 }}
+    className="space-y-3 font-mono text-xs text-white" onKeyDown={event => {
       if (!embedded && event.key === 'Escape') { event.stopPropagation(); leave(onClose); }
     }}>
-    <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-2">
-      <span>{embedded ? 'Расчёт позиции' : assembly ? 'Редактирование сборки' : 'Редактирование товара'} · {product.name}</span>
-      <span role="status" className={dirty ? 'text-amber-400' : 'text-neutral-500'}>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+      <span className="min-w-0 text-[10px] uppercase tracking-wider text-neutral-400">{embedded ? 'Расчёт позиции' : assembly ? 'Редактирование сборки' : 'Редактирование товара'}</span>
+      <span role="status" className={`text-[10px] ${dirty ? 'text-amber-400' : 'text-neutral-500'}`}>
         {saving ? 'Сохранение…' : dirty ? 'Есть несохранённые изменения' : notice || 'Без изменений'}
       </span>
     </div>
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
-      <fieldset disabled={saving} className="min-w-0 space-y-4">
-        <Input id={`${fieldPrefix}-name`} label="Название" aria-label="Название товара" value={form.name}
-          className="!bg-neutral-950/80 focus:!border-white/30 focus:!ring-0" onChange={event => update({ name: event.target.value })} />
+    <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
+      <fieldset disabled={saving} className="min-w-0 space-y-3">
+        <StatTextInput label="Название" ariaLabel="Название товара" value={form.name}
+          onChange={name => update({ name })} />
         {assembly ? <div className="rounded-xl border border-white/10 p-3 space-y-3">
           <p className="text-neutral-400">Расчёт сборки изменяется через спецификацию. Здесь сохраняется название.</p>
           <ul className="space-y-1">
@@ -157,6 +157,7 @@ export function ProductCalculationEditor({ product, filaments = EMPTY_FILAMENTS,
           </ul>
           {onOpenEditAssembly && <CockpitButton onClick={() => leave(() => onOpenEditAssembly(product))}>Спецификация сборки</CockpitButton>}
         </div> : <>
+          <EditorSection title="01 · Материал и печать">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <CockpitDropdown label="Материал и цветовой вариант" ariaLabel="Материал и цветовой вариант"
               value={form.filamentId} disabled={saving} usePortal options={[
@@ -169,20 +170,28 @@ export function ProductCalculationEditor({ product, filaments = EMPTY_FILAMENTS,
                 ...printers.map(item => ({ value: item.id, label: item.name }))]} onChange={id => update({ printerId: id,
                 printerName: printers.find(item => item.id === id)?.name ?? form.printerName })} />
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {numeric('weight', 'Вес печати, г')}{numeric('quantity', 'Количество в тираже', { min: 1 })}
             {numeric('days', 'Время печати, дни')}{numeric('hours', 'Время печати, часы')}{numeric('minutes', 'Время печати, минуты')}
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          </EditorSection>
+          <EditorSection title="02 · Работа и себестоимость">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {numeric('laborMinutes', 'Труд, минуты')}{numeric('laborRate', 'Ставка труда за час')}
             {numeric('defect', 'Брак, %')}{numeric('markup', 'Наценка, %')}
           </div>
           <div className="flex flex-wrap gap-4 text-neutral-300">
-            <Checkbox variant="neutral" size="sm" checked={form.isOwnerLabor} label="Труд владельца в прибыль"
-              onChange={(checked: boolean) => update({ isOwnerLabor: checked })} />
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+              <span className="text-neutral-500">Учёт труда:</span>
+              <AccountingModeToggle ariaLabel="Учёт ручного труда"
+                value={resolveLaborAccountingMode(form.isOwnerLabor, form.laborMode)}
+                onChange={laborMode => update({ laborMode, isOwnerLabor: laborMode === 'profit_only' })} />
+            </div>
             <Checkbox variant="neutral" size="sm" checked={form.isLaborPerUnit} label="Труд за единицу"
               onChange={(checked: boolean) => update({ isLaborPerUnit: checked })} />
           </div>
+          </EditorSection>
+          <EditorSection title="03 · Цена и согласование">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <CockpitDropdown label="Режим скидки" ariaLabel="Режим скидки" value={form.discountType} options={adjustments}
               disabled={saving} usePortal onChange={value => update({ discountType: value as 'percent' | 'fixed' })} />
@@ -194,46 +203,52 @@ export function ProductCalculationEditor({ product, filaments = EMPTY_FILAMENTS,
             {Number(baseline.urgencyExtraAmount) > 0 && numeric('urgencyExtraAmount', 'Дополнительная фиксированная срочность')}
             {numeric('agreedPrice', 'Согласованная цена тиража', { allowEmpty: true })}
           </div>
-          <p className="text-neutral-500">Пустая согласованная цена использует расчёт; 0 задаёт нулевую цену.</p>
-          <div className="rounded-xl border border-white/10 p-3 space-y-3">
+          <p className="font-sans text-[11px] leading-relaxed text-neutral-500">Оставьте согласованную цену пустой для расчёта по параметрам. Значение 0 задаёт нулевую цену.</p>
+          </EditorSection>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-3">
             <div className="flex justify-between items-center gap-2"><span>Дополнительные расходы</span>
-              <CockpitButton onClick={() => update({ customCosts: [...form.customCosts, { id: crypto.randomUUID(), name: 'Новый расход',
-                amount: 0, isEnabled: true, isPerUnit: false, mode: 'cost_with_markup' }] })}>Добавить расход</CockpitButton>
+              <StatCardAction aria-label="Добавить расход" title="Добавить расход" className="shrink-0" onClick={() => update({ customCosts: [...form.customCosts, { id: crypto.randomUUID(), name: 'Новый расход',
+                amount: 0, isEnabled: true, isPerUnit: false, mode: 'cost_with_markup' }] })}>+</StatCardAction>
             </div>
             {form.customCosts.map(cost => <div key={cost.id} className="border-t border-white/10 pt-3 space-y-2">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input id={`${fieldPrefix}-cost-${cost.id}`} label="Название расхода" aria-label="Название расхода" value={cost.name}
-                  className="focus:!border-white/30 focus:!ring-0"
-                  onChange={event => changeCost(cost.id, { name: event.target.value })} />
-                <NumberInput label="Сумма расхода" value={cost.amount} min={0} onChange={value => changeCost(cost.id, { amount: value ?? 0 })} />
-                <CockpitDropdown label="Режим расхода" ariaLabel="Режим расхода" options={modes} disabled={saving} usePortal
+                <StatTextInput label="Название расхода" ariaLabel="Название расхода" value={cost.name}
+                  onChange={name => changeCost(cost.id, { name })} />
+                <NumberInput variant="stat" label="Сумма расхода" value={cost.amount} min={0} onChange={value => changeCost(cost.id, { amount: value ?? 0 })} />
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+                <span className="text-neutral-500">Учёт:</span>
+                <AccountingModeToggle ariaLabel={`Учёт: ${cost.name}`}
                   value={cost.mode ?? (cost.target === 'profit' ? 'profit_only' : 'cost_with_markup')}
-                  onChange={value => changeCost(cost.id, { mode: value as CustomCostItem['mode'] })} />
+                  onChange={mode => changeCost(cost.id, { mode, target: mode === 'profit_only' ? 'profit' : 'cost' })} />
               </div>
               <div className="flex flex-wrap gap-3 items-center text-neutral-300">
                 <Checkbox variant="neutral" size="sm" checked={cost.isEnabled} label="Учитывать"
                   onChange={(checked: boolean) => changeCost(cost.id, { isEnabled: checked })} />
                 <Checkbox variant="neutral" size="sm" checked={cost.isPerUnit ?? false} label="За единицу"
                   onChange={(checked: boolean) => changeCost(cost.id, { isPerUnit: checked })} />
-                <CockpitButton onClick={() => update({ customCosts: form.customCosts.filter(item => item.id !== cost.id) })}>Удалить расход</CockpitButton>
+                <StatCardAction aria-label="Удалить расход" title="Удалить расход" className="ml-auto" onClick={() => update({ customCosts: form.customCosts.filter(item => item.id !== cost.id) })}>×</StatCardAction>
               </div>
             </div>)}
           </div>
         </>}
       </fieldset>
       <div className="min-w-0 space-y-3">
-        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
-          <p>Сохранённая цена тиража: <strong>{formatCurrency(product.final_price, currencySymbol)}</strong></p>
-          <p>Сохранённая себестоимость тиража: <strong>{formatCurrency(product.base_cost, currencySymbol)}</strong></p>
-          <p className="text-neutral-500">Готовый остаток: {product.stock_quantity ?? 0} шт.</p>
-          {onSetStock && <div className="flex gap-2">
+        <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-3">
+          <h3 className="text-[10px] uppercase tracking-wider text-neutral-500">Сохранено в каталоге</h3>
+          <dl className="space-y-2 tabular-nums">
+            <div className="flex flex-wrap items-baseline justify-between gap-1"><dt className="text-neutral-400">Сохранённая цена тиража</dt><dd className="text-base text-white">{formatCurrency(product.final_price, currencySymbol)}</dd></div>
+            <div className="flex flex-wrap items-baseline justify-between gap-1"><dt className="text-neutral-400">Сохранённая себестоимость тиража</dt><dd>{formatCurrency(product.base_cost, currencySymbol)}</dd></div>
+            <div className="flex flex-wrap items-baseline justify-between gap-1 border-t border-white/10 pt-2"><dt className="text-neutral-400">Готовый остаток</dt><dd>{product.stock_quantity ?? 0} шт.</dd></div>
+          </dl>
+          {onSetStock && <div className="flex flex-wrap justify-end gap-2">
             <CockpitButton disabled={saving || (product.stock_quantity ?? 0) <= 0}
               onClick={() => onSetStock(product, Math.max(0, (product.stock_quantity ?? 0) - 1))}>Остаток −1</CockpitButton>
             <CockpitButton disabled={saving} onClick={() => onSetStock(product, (product.stock_quantity ?? 0) + 1)}>Остаток +1</CockpitButton>
           </div>}
         </div>
         {!assembly && <>
-          <p className="text-neutral-400">{embedded ? 'Изменения параметров сразу обновляют локальный расчёт позиции.' : 'Предпросмотр использует текущие ресурсы. Цена применяется при сохранении параметров или явном пересчёте.'}</p>
+          <p className="font-sans text-[11px] leading-relaxed text-neutral-400">{embedded ? 'Изменения сразу обновляют расчёт этой позиции в заказе.' : 'Предпросмотр использует текущие цены материала и принтера. Чтобы применить расчёт к товару, сохраните изменения.'}</p>
           {materialChanged && <p role="status" className="text-amber-400">Стоимость материала изменилась. Пересчёт применяется только после сохранения.</p>}
           {!oldFilament && <p className="text-neutral-500">Для старого товара исходная стоимость материала не сохранена; проверьте расчёт перед применением.</p>}
           {missingResources && <p role="status" className="text-amber-400">Исходный материал или принтер недоступен. Выберите ресурс для пересчёта.</p>}
@@ -253,5 +268,12 @@ export function ProductCalculationEditor({ product, filaments = EMPTY_FILAMENTS,
       </div>
       <CockpitButton disabled={saving} onClick={() => leave(onClose)}>Свернуть</CockpitButton>
     </div>}
-  </div></MotionConfig>;
+  </motion.div></MotionConfig>;
+}
+
+function EditorSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="min-w-0 rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-3">
+    <h3 className="border-b border-white/10 pb-2 text-[10px] uppercase tracking-wider text-neutral-500">{title}</h3>
+    {children}
+  </section>;
 }

@@ -1,0 +1,18 @@
+{
+  "escape": {
+    "dialogBefore": 1,
+    "dropdownBefore": 1,
+    "dialogAfter": 0
+  },
+  "workshop": {
+    "buttonLeft": 284.234375,
+    "buttonRight": 436.25,
+    "buttonWidth": 152.015625,
+    "clippingRight": 372,
+    "viewport": 390
+  },
+  "hub": {
+    "mainLandmarks": 0,
+    "visibleLinkText": ""
+  }
+}

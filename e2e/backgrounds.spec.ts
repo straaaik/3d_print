@@ -8,6 +8,9 @@ test('точки реагируют на клик, возвращаются и �
   const background = page.locator('[data-app-background]');
   await expect(background).toHaveAttribute('data-background-motion', 'interactive');
   const canvas = background.locator('canvas');
+  // The home skeleton can expose the canvas before styles and hub hydration finish.
+  await expect(page.getByRole('link', { name: 'Калькулятор', exact: true })).toBeVisible();
+  await expect.poll(() => canvas.evaluate((node: HTMLCanvasElement) => node.width)).toBeGreaterThan(300);
   await page.mouse.move(160, 200);
   // Wait for the finite hover spring, then compare the actual raster, not DOM markers.
   await page.waitForTimeout(2000);

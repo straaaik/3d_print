@@ -1,12 +1,12 @@
 import type { FoundationState } from '../types/foundation';
 import type { DataBackupSnapshot, DataBackupV3, ParsedDataBackup } from '../lib/dataBackup';
 import { createDataBackup, parseDataBackup } from '../lib/dataBackup';
-import { emptyFoundationState, foundationStorageKey, loadFoundationState } from '../lib/foundationStorage';
+import { emptyFoundationState, foundationStorageKey, isFoundationState, loadFoundationState } from '../lib/foundationStorage';
 import { calculationDraftKey } from '../lib/calculationDraft';
 import { commitLocalSnapshot, recoverLocalSnapshot, readLocalSnapshotItem } from '../lib/atomicLocalSnapshot';
 import { bootstrapInventoryState } from '../lib/inventoryEngine';
 import { backfillLegacyOrderItems } from '../lib/orderSnapshots';
-import { getScopedStorageKey, getStorageScope } from '../lib/storageScope';
+import { captureStorageScope, getScopedStorageKey, getStorageScope } from '../lib/storageScope';
 import { readVersionedJson } from '../lib/versionedStorage';
 import type { MaintenanceIntent } from './inventoryRepository';
 
@@ -117,8 +117,9 @@ export function installCloudMaintenanceSnapshot(storage: Storage, owner: string,
 export async function replaceBusinessSnapshot(snapshot: ParsedDataBackup, rows: MaintenanceRows,
   defaults: DataBackupSnapshot, client: MaintenanceClient | null): Promise<void> {
   if (typeof window === 'undefined') throw new Error('Восстановление доступно в браузере.');
+  const scope = captureStorageScope();
   recoverBusinessMaintenance();
-  const owner = getStorageScope();
+  const owner = scope.owner;
   const old = loadFoundationState(window.localStorage, owner);
   if (old.status !== 'ready') throw new Error('Складской кэш недоступен; исходная копия сохранена.');
   const previous = exportBusinessBackup(defaults);
@@ -160,12 +161,11 @@ export async function replaceBusinessSnapshot(snapshot: ParsedDataBackup, rows: 
       });
       if (!response?.error && response?.data) {
         const remote = response.data as FoundationState;
-        const { isFoundationState } = await import('../lib/foundationStorage');
         if (isFoundationState(remote, owner)) window.localStorage.setItem(foundationStorageKey(owner), JSON.stringify({
           ...remote, revision: old.state.revision + 2, inventoryCacheVersion: 1, pendingInventory: [], remoteInventoryRevision: remote.revision,
         }));
       }
     } catch { /* Durable intent is authoritative until receipt acknowledged. */ }
   }
-  window.dispatchEvent?.(new Event('business_maintenance_updated'));
+  if (scope.isCurrent()) window.dispatchEvent?.(new Event('business_maintenance_updated'));
 }

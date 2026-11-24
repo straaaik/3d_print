@@ -68,4 +68,17 @@ equal(restore(0,initial,original),state);
 bundle=full();
 state=restore(bundle.business.revision,command('recover-full-history',2),original);
 equal(state.generation,3);equal(state.orderItems,original.business.orderItems);equal(state.productionEvents,original.business.productionEvents);
+// The engine retains exact item basis and rounds the sum only on the order head.
+bundle=full();
+const fractional=structuredClone(bundle);
+const fractionalHead=fractional.orders.find(o=>o.type==='income'&&!o.order_archived);
+const activeItems=fractional.business.orderItems.filter(i=>i.source_order_id===fractionalHead.id&&!i.archived);
+activeItems[0].total_cost=0.015;activeItems[0].unit_cost=0.015/activeItems[0].quantity;
+fractionalHead.cost=Math.round((activeItems.reduce((sum,i)=>sum+i.total_cost,0)+Number.EPSILON)*100)/100;
+state=restore(bundle.business.revision,command('fractional-actual-cost',3),fractional);
+equal(state.orderItems.find(i=>i.id===activeItems[0].id).total_cost,0.015);
+equal(full().orders.find(o=>o.id===fractionalHead.id).cost,fractionalHead.cost);
+bundle=full();
+const fractionalWrong=structuredClone(bundle);fractionalWrong.orders.find(o=>o.id===fractionalHead.id).cost+=0.01;
+reject(fractionalWrong,/ORDER_COST_SNAPSHOT_MISMATCH/,'fractional-wrong-head',bundle.business.revision,4);
 console.log(`Business maintenance SQL checks passed: ${checks} assertions`);

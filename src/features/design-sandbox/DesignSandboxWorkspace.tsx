@@ -120,11 +120,13 @@ export function DesignSandboxWorkspace() {
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500/80 shadow-[0_0_8px_rgba(245,158,11,0.4)]" />
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80 shadow-[0_0_8px_rgba(16,185,129,0.4)]" />
               </div>
-              <div className="h-4 w-px bg-white/15" />
+
               {/* Инженерный штамп */}
-              <span className="font-bold tracking-wider text-neutral-200 uppercase text-[11px] sm:text-xs">
-                KUMO-CRM // ДИЗАЙН-ЛАБОРАТОРИЯ (SANDBOX)
-              </span>
+              <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
+                <span className="text-white font-bold">KUMO-CRM</span>
+                <span className="text-neutral-600">{'//'}</span>
+                <span className="text-neutral-400 hidden sm:inline uppercase">ДИЗАЙН-ЛАБОРАТОРИЯ</span>
+              </div>
               <span className="text-[9.5px] px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-300 font-bold hidden xs:inline">
                 DEV-ONLY
               </span>

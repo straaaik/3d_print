@@ -60,6 +60,7 @@ export function isPublicAuthPath(pathname: string): boolean {
     pathname === '/auth/callback' ||
     pathname.startsWith('/auth/callback/') ||
     (process.env.NODE_ENV === 'development' &&
-      (pathname.startsWith('/design-sandbox') || pathname.startsWith('/modals-test')))
+      (pathname === '/design-sandbox' || pathname === '/modals-test' ||
+        pathname === '/visual-lab' || pathname.startsWith('/visual-lab/')))
   );
 }

@@ -189,7 +189,7 @@ begin
   if exists(select from public.orders o where o.user_id=owner_id and o.product_id is not null and not exists
     (select from public.saved_calculations p where p.id=o.product_id and p.user_id=owner_id)) then raise exception 'CROSS_OWNER_PRODUCT'; end if;
   if exists(select from public.orders o where o.user_id=owner_id and o.type='income' and not o.order_archived and
-    o.cost is distinct from (select coalesce(sum(i.total_cost),0) from public.order_items i where i.user_id=owner_id and i.source_order_id=o.id::text and not coalesce(i.archived,false)))
+    o.cost is distinct from (select round(coalesce(sum(i.total_cost),0),2) from public.order_items i where i.user_id=owner_id and i.source_order_id=o.id::text and not coalesce(i.archived,false)))
     then raise exception 'ORDER_COST_SNAPSHOT_MISMATCH'; end if;
   -- JSON recipes have no relational FK: validate their material identities explicitly.
   for row_json in select recipe from public.calculation_items where user_id=owner_id union all

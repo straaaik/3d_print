@@ -8,8 +8,12 @@ export default function Loading() {
             <span className="h-2.5 w-2.5 rounded-full bg-amber-500/80" />
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
           </div>
-          <div className="h-4 w-px bg-white/15" />
-          <span className="font-bold tracking-wider text-neutral-200">KUMO-CRM // LOADING_RUNTIME</span>
+
+          <div className="flex items-center gap-2 pl-3 border-l border-white/10 font-mono text-xs text-neutral-300">
+            <span className="text-white font-bold">KUMO-CRM</span>
+            <span className="text-neutral-600">{'//'}</span>
+            <span className="text-neutral-400 uppercase">ЗАГРУЗКА</span>
+          </div>
           <span className="rounded border border-amber-800/40 bg-amber-950/50 px-2 py-0.5 text-[10px] text-amber-300">LOADING</span>
         </div>
         <div className="space-y-4 p-5 sm:p-6">

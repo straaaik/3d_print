@@ -23,6 +23,7 @@ import {
 import { recalculateAllProducts } from '../../features/calculate-cost/model/calculate';
 import { SelectOption } from '../../shared/ui/Select';
 import { usePersistentState } from '../../shared/lib/usePersistentState';
+import { getScopedStorageKey, getStorageScope } from '../../shared/lib/storageScope';
 import { Package } from 'lucide-react';
 
 import {
@@ -366,10 +367,13 @@ export function ProductsList({
 
   // 12. Создание заказа
   const handleCreateOrder = (item: SavedCalculation) => {
-    const draftOrder = prepareDraftOrderFromProduct(item);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('draft_order_from_product', JSON.stringify(draftOrder));
+    if (!currentUser || getStorageScope() !== currentUser.id) return;
+    try {
+      const draftOrder = prepareDraftOrderFromProduct(item);
+      localStorage.setItem(getScopedStorageKey('draft_order_from_product'), JSON.stringify(draftOrder));
       router.push('/orders');
+    } catch {
+      showWarning('Не удалось сохранить черновик заказа.', 'Заказы');
     }
   };
 

@@ -433,7 +433,7 @@ export function PrinterList() {
 
   return (
     <InventoryCockpitShell
-      section="PRINTER_FLEET"
+      section="ПРИНТЕРЫ"
       sectionLabel="Парк 3D-принтеров"
       isExpanded={isExpanded}
       onExpandedChange={setIsExpanded}
