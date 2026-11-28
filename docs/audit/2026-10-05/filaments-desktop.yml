@@ -1,0 +1,47 @@
+- main:
+  - link "Открыть профиль":
+    - /url: /settings?section=profile
+    - text: K Kumo Администратор
+  - button "Меню пользователя"
+  - navigation:
+    - link "Заказы":
+      - /url: /orders
+    - link "Статистика":
+      - /url: /stats
+    - link "Калькулятор":
+      - /url: /calculator
+    - link "Товары":
+      - /url: /products
+    - link "Филаменты":
+      - /url: /filaments
+    - link "Принтеры":
+      - /url: /printers
+    - link "Мастерская":
+      - /url: /workshop
+  - status: "Открыт раздел: Филаменты"
+  - region "Склад материалов":
+    - button "Перейти на главную"
+    - button "Свернуть рабочую область" [disabled]
+    - button "Развернуть рабочую область"
+    - text: "KUMO-CRM // МАТЕРИАЛЫ COMPACT Синхронизация: 1"
+    - button "Обновить склад": "[ Обновить ]"
+    - button "[ Новый филамент ]"
+    - term: Варианты
+    - definition: "0"
+    - term: Остаток
+    - definition: 0 г
+    - term: Стоимость
+    - definition: 0,00 ₽
+    - term: Недостача
+    - definition: 0 г
+    - region "Варианты филамента":
+      - heading "Варианты на складе" [level=2]
+      - paragraph: Выберите вариант для операций и истории.
+      - text: Поиск материала
+      - textbox "Поиск материала":
+        - /placeholder: Название, линейка, производитель...
+      - text: Создайте первую катушку филамента.
+    - region "Детали материала": Выберите материал, чтобы увидеть остаток и журнал операций.
+    - text: "DATABASE: OFFLINE • VIEW: COMPACT RECORDS: 0/0"
+- contentinfo: KUMO CRM · COCKPIT WORKSPACE v2.4 АВТОМАТИЧЕСКОЕ СОХРАНЕНИЕ И СИНХРОНИЗАЦИЯ
+- alert

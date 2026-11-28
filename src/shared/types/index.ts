@@ -7,6 +7,7 @@ export interface Printer {
   price: number;
   lifespan_hours: number;
   color?: string; // цветная метка принтера
+  model_3d?: 'a1' | 'p1';
 }
 
 export interface Filament {
@@ -17,6 +18,8 @@ export interface Filament {
   weight_g: number;
   price: number;
   color?: string;
+  /** Explicit material-type difficulty; undefined only for legacy records. */
+  material_difficulty_id?: string | null;
 }
 
 export interface AssemblyPrintedPart {
@@ -47,12 +50,24 @@ export interface AssemblyHardwareItem {
   price_per_unit: number;
 }
 
+export interface AssemblyElectronicsItem {
+  id: string;
+  name: string;
+  quantity: number;
+  cost_per_unit: number;
+  price_per_unit: number;
+}
+
+export type CustomCostMode = 'profit_only' | 'cost_with_markup' | 'cost_no_markup';
+
 export interface CustomCostItem {
   id: string;
   name: string;
   amount: number;
   isPerUnit?: boolean; // начисляется на каждую единицу изделия или фиксированно на весь заказ
   isEnabled: boolean;  // включен ли пункт в расчет
+  target?: 'cost' | 'profit'; // 'cost' = в себестоимость (расход), 'profit' = в чистую прибыль
+  mode?: CustomCostMode; // явный режим имеет приоритет над legacy target
 }
 
 export interface ProductCollection {
@@ -63,9 +78,14 @@ export interface ProductCollection {
   category?: string;
   tags?: string[];
   description?: string;
+  color?: string;
 }
 
 export interface SavedCalculation {
+  catalog_revision?: number;
+  catalog_archived?: boolean;
+  calculation_snapshot?: { version: 1; inputs: import('../lib/formulas').CalculateCostParams;
+    result: import('../lib/formulas').DetailedCalculationResult } | null;
   id: string;
   user_id?: string;
   created_at?: string;
@@ -80,7 +100,8 @@ export interface SavedCalculation {
   quantity: number;
   base_cost: number;
   final_price: number;
-  
+  agreed_price?: number | null;
+
   // Привязка к коллекции
   collection_id?: string;
   collection_name?: string;
@@ -88,6 +109,7 @@ export interface SavedCalculation {
   // Состав сборки (для type === 'assembly')
   assembly_parts?: AssemblyPrintedPart[];
   assembly_hardware?: AssemblyHardwareItem[];
+  assembly_electronics?: AssemblyElectronicsItem[];
   assembly_labor_minutes?: number;
   assembly_labor_cost?: number;
 
@@ -133,6 +155,9 @@ export interface Settings {
   is_owner_labor_default?: boolean; // По умолчанию личный труд в прибыль
   is_labor_per_unit_default?: boolean; // По умолчанию труд за штуку
   min_order_price?: number; // Минимальная стоимость заказа / печати (0 = выключено, напр. 300 ₽)
+  default_discount_percent?: number;
+  /** Client-only status: discount awaits the settings migration. Never sent to Supabase. */
+  discount_local_only?: boolean;
   default_urgency_percent?: number; // Процент наценки за срочность по умолчанию (напр. 25%)
   enable_material_difficulty?: boolean; // Учитывать категорию сложности пластика
   material_multipliers?: Record<string, number>; // Наценки по группам материалов (PLA: 100%, ABS: 120%, TPU: 140%, Nylon: 170%)
@@ -140,25 +165,25 @@ export interface Settings {
   default_defect_percent: number;
 }
 
-export type OrderStatus = 
-  | 'Не в работе' 
-  | 'Моделирование' 
-  | 'Ждет печати' 
-  | 'Печать' 
-  | 'Ждет покраски' 
-  | 'Покраска' 
-  | 'Ждет отправки' 
-  | 'Отправлен' 
+export type OrderStatus =
+  | 'Не в работе'
+  | 'Моделирование'
+  | 'Ждет печати'
+  | 'Печать'
+  | 'Ждет покраски'
+  | 'Покраска'
+  | 'Ждет отправки'
+  | 'Отправлен'
   | 'Готово';
 
-export type ContactType = 
-  | 'phone' 
-  | 'telegram' 
-  | 'whatsapp' 
-  | 'avito' 
-  | 'vk' 
-  | 'instagram' 
-  | 'email' 
+export type ContactType =
+  | 'phone'
+  | 'telegram'
+  | 'whatsapp'
+  | 'avito'
+  | 'vk'
+  | 'instagram'
+  | 'email'
   | 'other';
 
 export interface ContactItem {
@@ -174,7 +199,18 @@ export interface CostItem {
   note?: string;    // Дополнительное примечание
 }
 
+export interface PaymentItem {
+  id: string;
+  amount: number;
+  date: string;
+  note?: string;
+}
+
 export interface Order {
+  /** UI projection/input only; persisted atomically in the separate order_items table. */
+  items?: import('./foundation').OrderItem[];
+  order_revision?: number;
+  order_archived?: boolean;
   id: string;
   user_id?: string;
   order_number?: number; // Автоматический уникальный номер заказа (1001, 1002...)
@@ -191,13 +227,15 @@ export interface Order {
   discount_percent?: number;
   discount_amount?: number;
   amount: number;
+  agreed_price?: number | null;
   cost: number;
   cost_items?: CostItem[]; // Детализированный список пунктов расхода
-  payments?: number[]; // Список отдельных транзакций оплаты
+  payments?: (number | PaymentItem)[]; // Список отдельных транзакций оплаты (число или транзакция с датой)
   payment: number; // Сумма всех транзакций оплаты
-  client: string;
+  client: string; // Канал продаж / Источник (Авито, Telegram, Сайт и т.д.) или категория расхода
+  client_name?: string; // Имя клиента / Заказчика (напр. «Иван Иванов», «ИП Алексеев»)
   contacts?: ContactItem[]; // Список контактов клиента (телефон, телеграм, whatsapp и др.)
-  contact: string; // Основной контакт для обратной совместимости
+  contact: string; // Основной контакт / имя для обратной совместимости
   deadline: string;
   status: OrderStatus;
   notes: string;

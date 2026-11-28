@@ -1,0 +1,933 @@
+{
+  "sourceFiles": 338,
+  "sourceLines": 86873,
+  "roots": [
+    "src/app/(about)/about/page.tsx",
+    "src/app/(about)/layout.tsx",
+    "src/app/(login)/layout.tsx",
+    "src/app/(login)/login/page.tsx",
+    "src/app/(protected)/admin/page.tsx",
+    "src/app/(protected)/calculator/page.tsx",
+    "src/app/(protected)/filaments/page.tsx",
+    "src/app/(protected)/layout.tsx",
+    "src/app/(protected)/orders/page.tsx",
+    "src/app/(protected)/page.tsx",
+    "src/app/(protected)/printers/page.tsx",
+    "src/app/(protected)/products/page.tsx",
+    "src/app/(protected)/profile/page.tsx",
+    "src/app/(protected)/settings/page.tsx",
+    "src/app/(protected)/stats/page.tsx",
+    "src/app/(protected)/workshop/page.tsx",
+    "src/app/auth/callback/route.ts",
+    "src/app/design-sandbox/page.tsx",
+    "src/app/error.tsx",
+    "src/app/global-error.tsx",
+    "src/app/layout.tsx",
+    "src/app/loading.tsx",
+    "src/app/modals-test/page.tsx",
+    "src/app/not-found.tsx",
+    "src/app/visual-lab/calculator-controls/page.tsx",
+    "src/app/visual-lab/calculator-services/page.tsx",
+    "src/app/visual-lab/layout.tsx",
+    "src/app/visual-lab/page.tsx",
+    "src/app/visual-lab/project-estimate/page.tsx",
+    "src/app/visual-lab/project-receipt/page.tsx",
+    "src/lib/supabase/proxy.ts",
+    "src/proxy.ts"
+  ],
+  "unreachableFromRoutes": [
+    "src/features/workshop/Editors.tsx",
+    "src/features/workshop/Minimap.tsx",
+    "src/features/workshop/SpatialProperties.tsx",
+    "src/shared/api/stlStore.ts",
+    "src/shared/theme/index.ts",
+    "src/shared/theme/pages/admin.ts",
+    "src/shared/theme/pages/calculator.ts",
+    "src/shared/theme/pages/filaments.ts",
+    "src/shared/theme/pages/orders.ts",
+    "src/shared/theme/pages/printers.ts",
+    "src/shared/theme/pages/products.ts",
+    "src/shared/theme/pages/settings.ts",
+    "src/shared/theme/pages/stats.ts",
+    "src/shared/theme/types.ts",
+    "src/shared/ui/Button.tsx",
+    "src/shared/ui/CockpitSwipeToDelete.tsx",
+    "src/shared/ui/CockpitTable/CockpitTable.tsx",
+    "src/shared/ui/CockpitTable/index.ts",
+    "src/shared/ui/CockpitTable.tsx",
+    "src/shared/ui/color-picker/index.ts",
+    "src/shared/ui/EmptyCellPlaceholder.tsx",
+    "src/shared/ui/meridian/index.ts",
+    "src/shared/ui/meridian/MeridianBadge.tsx",
+    "src/shared/ui/meridian/MeridianButton.tsx",
+    "src/shared/ui/meridian/MeridianCard.tsx",
+    "src/shared/ui/meridian/MeridianInput.tsx",
+    "src/shared/ui/meridian/MeridianLedgerRow.tsx",
+    "src/shared/ui/meridian/MeridianNumberCounter.tsx",
+    "src/shared/ui/meridian/MeridianSectionHeader.tsx",
+    "src/shared/ui/meridian/MeridianSelect.tsx",
+    "src/shared/ui/PaperTurn/geometry.ts",
+    "src/shared/ui/Table.tsx",
+    "src/widgets/ProductsList/components/v2/CollectionExpandedRow.tsx",
+    "src/widgets/Stats/components/GoalProgressChart.tsx",
+    "src/widgets/StatsPlaceholder/StatsPlaceholder.tsx"
+  ],
+  "exportNamesNotMentionedInOtherSource": [
+    {
+      "file": "src/app/(about)/about/page.tsx",
+      "name": "AboutPage",
+      "line": 21
+    },
+    {
+      "file": "src/app/(about)/layout.tsx",
+      "name": "AboutLayout",
+      "line": 6
+    },
+    {
+      "file": "src/app/(login)/layout.tsx",
+      "name": "LoginLayout",
+      "line": 7
+    },
+    {
+      "file": "src/app/(login)/login/page.tsx",
+      "name": "LoginPage",
+      "line": 27
+    },
+    {
+      "file": "src/app/(protected)/admin/page.tsx",
+      "name": "AdminPage",
+      "line": 13
+    },
+    {
+      "file": "src/app/(protected)/calculator/page.tsx",
+      "name": "CalculatorPage",
+      "line": 6
+    },
+    {
+      "file": "src/app/(protected)/filaments/page.tsx",
+      "name": "FilamentsPage",
+      "line": 6
+    },
+    {
+      "file": "src/app/(protected)/layout.tsx",
+      "name": "ProtectedLayout",
+      "line": 13
+    },
+    {
+      "file": "src/app/(protected)/orders/page.tsx",
+      "name": "OrdersPage",
+      "line": 6
+    },
+    {
+      "file": "src/app/(protected)/page.tsx",
+      "name": "HomePage",
+      "line": 90
+    },
+    {
+      "file": "src/app/(protected)/printers/page.tsx",
+      "name": "PrintersPage",
+      "line": 6
+    },
+    {
+      "file": "src/app/(protected)/products/page.tsx",
+      "name": "ProductsPage",
+      "line": 6
+    },
+    {
+      "file": "src/app/(protected)/profile/page.tsx",
+      "name": "ProfilePage",
+      "line": 3
+    },
+    {
+      "file": "src/app/(protected)/settings/page.tsx",
+      "name": "SettingsPage",
+      "line": 18
+    },
+    {
+      "file": "src/app/(protected)/stats/page.tsx",
+      "name": "StatsPage",
+      "line": 6
+    },
+    {
+      "file": "src/app/auth/callback/route.ts",
+      "name": "GET",
+      "line": 14
+    },
+    {
+      "file": "src/app/design-sandbox/page.tsx",
+      "name": "DesignSandboxPage",
+      "line": 9
+    },
+    {
+      "file": "src/app/global-error.tsx",
+      "name": "GlobalError",
+      "line": 13
+    },
+    {
+      "file": "src/app/layout.tsx",
+      "name": "RootLayout",
+      "line": 30
+    },
+    {
+      "file": "src/app/modals-test/page.tsx",
+      "name": "ModalsTestPage",
+      "line": 9
+    },
+    {
+      "file": "src/app/not-found.tsx",
+      "name": "NotFound",
+      "line": 4
+    },
+    {
+      "file": "src/app/visual-lab/calculator-controls/page.tsx",
+      "name": "CalculatorControlsExperimentPage",
+      "line": 5
+    },
+    {
+      "file": "src/app/visual-lab/calculator-services/page.tsx",
+      "name": "CalculatorServicesPage",
+      "line": 5
+    },
+    {
+      "file": "src/app/visual-lab/layout.tsx",
+      "name": "VisualLabLayout",
+      "line": 3
+    },
+    {
+      "file": "src/app/visual-lab/page.tsx",
+      "name": "VisualLabPage",
+      "line": 5
+    },
+    {
+      "file": "src/app/visual-lab/project-estimate/page.tsx",
+      "name": "ProjectEstimateExperimentPage",
+      "line": 5
+    },
+    {
+      "file": "src/app/visual-lab/project-receipt/page.tsx",
+      "name": "ProjectReceiptExperimentPage",
+      "line": 5
+    },
+    {
+      "file": "src/features/calculate-cost/model/calculatorState.ts",
+      "name": "calculatorPricingSnapshot",
+      "line": 24
+    },
+    {
+      "file": "src/features/visual-lab/calculatorControlsDemo.ts",
+      "name": "patchLabService",
+      "line": 59
+    },
+    {
+      "file": "src/features/workshop/Editors.tsx",
+      "name": "Field",
+      "line": 6
+    },
+    {
+      "file": "src/features/workshop/Editors.tsx",
+      "name": "RoomEditor",
+      "line": 47
+    },
+    {
+      "file": "src/features/workshop/Editors.tsx",
+      "name": "FurnitureEditor",
+      "line": 84
+    },
+    {
+      "file": "src/features/workshop/Minimap.tsx",
+      "name": "Minimap",
+      "line": 2
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "slotsFor",
+      "line": 75
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "getFurnitureCollisionReason",
+      "line": 109
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "filamentUsableWidth",
+      "line": 223
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "findNearestValidPosition",
+      "line": 299
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "roomSideAvailable",
+      "line": 669
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "normalizeSpatialWorkshop",
+      "line": 708
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "attachRoom",
+      "line": 725
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "getRoomOccupiedTiles",
+      "line": 865
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "name": "createWorkshopHistory",
+      "line": 1421
+    },
+    {
+      "file": "src/features/workshop/persistence.ts",
+      "name": "cacheKey",
+      "line": 26
+    },
+    {
+      "file": "src/features/workshop/sceneGeometry.ts",
+      "name": "buildPrinterOutlineHull",
+      "line": 30
+    },
+    {
+      "file": "src/features/workshop/spatialAuthoring.ts",
+      "name": "getOrCreateHudButtonTexture",
+      "line": 74
+    },
+    {
+      "file": "src/features/workshop/spatialAuthoring.ts",
+      "name": "clearHudButtonTextureCache",
+      "line": 100
+    },
+    {
+      "file": "src/features/workshop/SpatialProperties.tsx",
+      "name": "SpatialProperties",
+      "line": 40
+    },
+    {
+      "file": "src/features/workshop/WorkshopScene.ts",
+      "name": "handleWorkshopKeyDown",
+      "line": 124
+    },
+    {
+      "file": "src/features/workshop/WorkshopScene.ts",
+      "name": "getWorkshopShadowConfig",
+      "line": 2764
+    },
+    {
+      "file": "src/shared/api/authDb.ts",
+      "name": "validateRegistrationKey",
+      "line": 208
+    },
+    {
+      "file": "src/shared/api/businessMaintenance.ts",
+      "name": "recoverBusinessMaintenance",
+      "line": 17
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "DatabaseOperationError",
+      "line": 53
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "getSupabaseClient",
+      "line": 313
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "getAuthenticatedSupabaseClient",
+      "line": 318
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "clearAllCollections",
+      "line": 931
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "restoreAllCollections",
+      "line": 936
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "assertLegacyMaintenanceSafe",
+      "line": 1302
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "clearAllDatabaseTablesWithClient",
+      "line": 1315
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "clearAllDatabaseTables",
+      "line": 1336
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "resetAndSeedDatabaseWithClient",
+      "line": 1356
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "resetAndSeedDatabase",
+      "line": 1379
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "getCachedMonthlyGoalsConfig",
+      "line": 1461
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "name": "restoreDatabaseSnapshotWithClient",
+      "line": 1703
+    },
+    {
+      "file": "src/shared/api/stlStore.ts",
+      "name": "saveStlFile",
+      "line": 25
+    },
+    {
+      "file": "src/shared/api/stlStore.ts",
+      "name": "getStlFile",
+      "line": 42
+    },
+    {
+      "file": "src/shared/api/stlStore.ts",
+      "name": "deleteStlFile",
+      "line": 60
+    },
+    {
+      "file": "src/shared/lib/backgroundPreferences.ts",
+      "name": "parseBackgroundPreferences",
+      "line": 21
+    },
+    {
+      "file": "src/shared/lib/colorUtils.ts",
+      "name": "rgbToHsv",
+      "line": 82
+    },
+    {
+      "file": "src/shared/lib/colorUtils.ts",
+      "name": "hsvToRgb",
+      "line": 111
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcMaterialCost",
+      "line": 73
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcElectricityCost",
+      "line": 83
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcDepreciationCost",
+      "line": 96
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcPrintDirectCost",
+      "line": 106
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcDefectCost",
+      "line": 118
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcLaborCost",
+      "line": 127
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcUrgencyFee",
+      "line": 136
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calcDiscountTotal",
+      "line": 149
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calculateFinancialOutcome",
+      "line": 480
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calculateWarehouseMetrics",
+      "line": 718
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calculatePrinterHourlyCost",
+      "line": 915
+    },
+    {
+      "file": "src/shared/lib/formulas.ts",
+      "name": "calculateFilamentPricePerKg",
+      "line": 929
+    },
+    {
+      "file": "src/shared/lib/hubIconPreferences.ts",
+      "name": "parseHubIconStyle",
+      "line": 30
+    },
+    {
+      "file": "src/shared/lib/receiptTemplate.ts",
+      "name": "parseReceiptTemplate",
+      "line": 49
+    },
+    {
+      "file": "src/shared/lib/receiptTemplate.ts",
+      "name": "saveReceiptTemplate",
+      "line": 114
+    },
+    {
+      "file": "src/shared/lib/receiptTemplate.ts",
+      "name": "resetReceiptTemplate",
+      "line": 130
+    },
+    {
+      "file": "src/shared/lib/tableScrollHelper.ts",
+      "name": "calculateElevatedScrollPosition",
+      "line": 26
+    },
+    {
+      "file": "src/shared/lib/tableScrollHelper.ts",
+      "name": "autoScrollElevatedRowIntoView",
+      "line": 73
+    },
+    {
+      "file": "src/shared/theme/index.ts",
+      "name": "getPageTheme",
+      "line": 32
+    },
+    {
+      "file": "src/shared/ui/CockpitContentTransition.tsx",
+      "name": "isCockpitVisibleAnimation",
+      "line": 65
+    },
+    {
+      "file": "src/shared/ui/CockpitContentTransition.tsx",
+      "name": "getCockpitPanelMotionState",
+      "line": 191
+    },
+    {
+      "file": "src/shared/ui/CockpitDonutChart.tsx",
+      "name": "polarToCartesian",
+      "line": 46
+    },
+    {
+      "file": "src/shared/ui/CockpitSkeleton.tsx",
+      "name": "SkeletonTerminalHeader",
+      "line": 9
+    },
+    {
+      "file": "src/shared/ui/CockpitSkeleton.tsx",
+      "name": "SkeletonTerminalFooter",
+      "line": 37
+    },
+    {
+      "file": "src/shared/ui/CockpitSkeleton.tsx",
+      "name": "InventorySkeleton",
+      "line": 488
+    },
+    {
+      "file": "src/shared/ui/CockpitSwipeToDelete.tsx",
+      "name": "CockpitSwipeToDelete",
+      "line": 16
+    },
+    {
+      "file": "src/shared/ui/EmptyCellPlaceholder.tsx",
+      "name": "EmptyCellPlaceholder",
+      "line": 12
+    },
+    {
+      "file": "src/shared/ui/MonthSelector.tsx",
+      "name": "formatMonthKeyLabelDefault",
+      "line": 13
+    },
+    {
+      "file": "src/shared/ui/MonthSelector.tsx",
+      "name": "getPreviousMonthKey",
+      "line": 25
+    },
+    {
+      "file": "src/shared/ui/MonthSelector.tsx",
+      "name": "getNextMonthKey",
+      "line": 41
+    },
+    {
+      "file": "src/shared/ui/page-transition/waitForPageAssets.ts",
+      "name": "waitForPageImage",
+      "line": 29
+    },
+    {
+      "file": "src/shared/ui/PaperTurn/geometry.ts",
+      "name": "writePaperPoint",
+      "line": 5
+    },
+    {
+      "file": "src/shared/ui/PaperTurn/geometry.ts",
+      "name": "samplePaperPoint",
+      "line": 20
+    },
+    {
+      "file": "src/shared/ui/PaperTurn/renderer.ts",
+      "name": "capturePaperLeaf",
+      "line": 59
+    },
+    {
+      "file": "src/shared/ui/PaperTurn/stackGeometry.ts",
+      "name": "planStackTurns",
+      "line": 26
+    },
+    {
+      "file": "src/shared/ui/PaperTurn/stackGeometry.ts",
+      "name": "writeRestPose",
+      "line": 45
+    },
+    {
+      "file": "src/shared/ui/Table.tsx",
+      "name": "compareTableValues",
+      "line": 411
+    },
+    {
+      "file": "src/shared/ui/useGlitchText.ts",
+      "name": "scrambleText",
+      "line": 18
+    },
+    {
+      "file": "src/widgets/Calculator/ClientReceiptModal.tsx",
+      "name": "runReceiptExport",
+      "line": 77
+    },
+    {
+      "file": "src/widgets/Calculator/ClientReceiptModal.tsx",
+      "name": "printReceiptImage",
+      "line": 124
+    },
+    {
+      "file": "src/widgets/Calculator/ClientReceiptModal.tsx",
+      "name": "createReceiptExportOperations",
+      "line": 183
+    },
+    {
+      "file": "src/widgets/Calculator/ClientReceiptModal.tsx",
+      "name": "performReceiptAction",
+      "line": 240
+    },
+    {
+      "file": "src/widgets/Calculator/ComparisonStage.tsx",
+      "name": "toggleComparisonReceipt",
+      "line": 20
+    },
+    {
+      "file": "src/widgets/Calculator/ProjectWorkspaceControls.tsx",
+      "name": "ProjectToolbar",
+      "line": 33
+    },
+    {
+      "file": "src/widgets/Calculator/ProjectWorkspaceControls.tsx",
+      "name": "SectionHeader",
+      "line": 47
+    },
+    {
+      "file": "src/widgets/Calculator/ProjectWorkspaceControls.tsx",
+      "name": "ProjectNameCards",
+      "line": 60
+    },
+    {
+      "file": "src/widgets/Calculator/ProjectWorkspaceControls.tsx",
+      "name": "ProjectParameterCards",
+      "line": 81
+    },
+    {
+      "file": "src/widgets/Calculator/ReceiptStack.tsx",
+      "name": "CompareToggle",
+      "line": 22
+    },
+    {
+      "file": "src/widgets/Calculator/ReceiptStack.tsx",
+      "name": "ComparisonReceipt",
+      "line": 435
+    },
+    {
+      "file": "src/widgets/CockpitWorkspace/workspaceDefinitions.tsx",
+      "name": "withWorkspaceReady",
+      "line": 27
+    },
+    {
+      "file": "src/widgets/InventoryCockpit/InventoryCockpitShell.tsx",
+      "name": "InventoryWindowControls",
+      "line": 31
+    },
+    {
+      "file": "src/widgets/InventoryCockpit/InventoryRegistryTable.tsx",
+      "name": "nextInventorySort",
+      "line": 58
+    },
+    {
+      "file": "src/widgets/InventoryCockpit/model.ts",
+      "name": "getFilamentUnitCost",
+      "line": 48
+    },
+    {
+      "file": "src/widgets/InventoryCockpit/model.ts",
+      "name": "calculateFilamentInsights",
+      "line": 58
+    },
+    {
+      "file": "src/widgets/InventoryCockpit/model.ts",
+      "name": "calculateFilamentMetrics",
+      "line": 120
+    },
+    {
+      "file": "src/widgets/InventoryCockpit/model.ts",
+      "name": "filterAndSortFilaments",
+      "line": 161
+    },
+    {
+      "file": "src/widgets/Orders/components/OrderItemsEditor.tsx",
+      "name": "OrderItemSummary",
+      "line": 85
+    },
+    {
+      "file": "src/widgets/Orders/components/v2/OrderContactsModal.tsx",
+      "name": "OrderContactsModalContent",
+      "line": 172
+    },
+    {
+      "file": "src/widgets/Orders/components/v2/OrderPaymentModal.tsx",
+      "name": "applyFullPaymentPreset",
+      "line": 433
+    },
+    {
+      "file": "src/widgets/Orders/components/v2/OrderRowDrawer.tsx",
+      "name": "normalizeOrderPaymentItems",
+      "line": 345
+    },
+    {
+      "file": "src/widgets/Orders/components/v2/OrderRowDrawer.tsx",
+      "name": "getPaymentCleanupUpdate",
+      "line": 379
+    },
+    {
+      "file": "src/widgets/Orders/helpers.ts",
+      "name": "formatPluralDays",
+      "line": 22
+    },
+    {
+      "file": "src/widgets/ProductsList/components/v2/CollectionExpandedRow.tsx",
+      "name": "CollectionExpandedRow",
+      "line": 33
+    },
+    {
+      "file": "src/widgets/ProductsList/components/v2/ProductsV2Table.tsx",
+      "name": "formatPriceRange",
+      "line": 85
+    },
+    {
+      "file": "src/widgets/ProductsList/helpers.ts",
+      "name": "getChildCollectionColor",
+      "line": 302
+    },
+    {
+      "file": "src/widgets/Stats/components/GoalProgressChart.tsx",
+      "name": "GoalProgressChart",
+      "line": 15
+    },
+    {
+      "file": "src/widgets/Stats/helpers/statsCalculator.ts",
+      "name": "getPreviousDateRange",
+      "line": 114
+    },
+    {
+      "file": "src/widgets/Stats/helpers/statsCalculator.ts",
+      "name": "parseOrderDate",
+      "line": 525
+    },
+    {
+      "file": "src/widgets/Stats/helpers/statsCalculator.ts",
+      "name": "getDateRangeForMonthKey",
+      "line": 607
+    },
+    {
+      "file": "src/widgets/Stats/helpers/statsCalculator.ts",
+      "name": "getOrderProductionMetrics",
+      "line": 698
+    },
+    {
+      "file": "src/widgets/Stats/helpers/statsCalculator.ts",
+      "name": "calculateStatsKPI",
+      "line": 739
+    },
+    {
+      "file": "src/widgets/Stats/helpers/statsCalculator.ts",
+      "name": "generateDynamicsChartData",
+      "line": 822
+    },
+    {
+      "file": "src/widgets/StatsPlaceholder/StatsPlaceholder.tsx",
+      "name": "StatsPlaceholder",
+      "line": 11
+    }
+  ],
+  "largestSource": [
+    {
+      "file": "src/widgets/ProductsList/components/v2/ProductsV2Table.tsx",
+      "lines": 3724,
+      "bytes": 201562
+    },
+    {
+      "file": "src/widgets/Orders/components/OrderFormModal.tsx",
+      "lines": 3512,
+      "bytes": 209607
+    },
+    {
+      "file": "src/widgets/Orders/components/v2/OrdersV2Table.tsx",
+      "lines": 2866,
+      "bytes": 152545
+    },
+    {
+      "file": "src/features/workshop/WorkshopScene.ts",
+      "lines": 2774,
+      "bytes": 106725
+    },
+    {
+      "file": "src/widgets/Orders/components/v2/OrderRowDrawer.tsx",
+      "lines": 1889,
+      "bytes": 87314
+    },
+    {
+      "file": "src/features/workshop/spatialAuthoring.ts",
+      "lines": 1874,
+      "bytes": 72126
+    },
+    {
+      "file": "src/shared/api/db.ts",
+      "lines": 1834,
+      "bytes": 80561
+    },
+    {
+      "file": "src/widgets/ProductsList/components/v2/AssemblyExpandedRow.tsx",
+      "lines": 1598,
+      "bytes": 89288
+    },
+    {
+      "file": "src/features/workshop/model.ts",
+      "lines": 1470,
+      "bytes": 61684
+    },
+    {
+      "file": "src/widgets/Calculator/Calculator.tsx",
+      "lines": 1322,
+      "bytes": 80566
+    },
+    {
+      "file": "src/widgets/ProductsList/ProductsList.tsx",
+      "lines": 1234,
+      "bytes": 52550
+    },
+    {
+      "file": "src/widgets/Orders/components/v2/OrderPaymentModal.tsx",
+      "lines": 1227,
+      "bytes": 53469
+    },
+    {
+      "file": "src/features/design-sandbox/components/SandboxControls.tsx",
+      "lines": 1203,
+      "bytes": 56051
+    },
+    {
+      "file": "src/widgets/Calculator/ClientReceiptModal.tsx",
+      "lines": 1040,
+      "bytes": 47089
+    },
+    {
+      "file": "src/widgets/ModalsShowcase/ModalsShowcase.tsx",
+      "lines": 1031,
+      "bytes": 43387
+    }
+  ],
+  "testFiles": 62,
+  "testsMissingFromRunner": [
+    "tests/table-scroll-helper.test.ts"
+  ],
+  "dependenciesWithoutSourceImports": [
+    "@supabase/supabase-js"
+  ],
+  "largestPublicFiles": [
+    {
+      "file": "public/models/bambulab-a1.glb",
+      "bytes": 5489676
+    },
+    {
+      "file": "public/models/workshop/tool-cabinet.glb",
+      "bytes": 2828468
+    },
+    {
+      "file": "public/models/workshop/filament-rack.glb",
+      "bytes": 2609448
+    },
+    {
+      "file": "public/models/workshop/workbench.glb",
+      "bytes": 2479024
+    },
+    {
+      "file": "public/models/workshop/printer-rack.glb",
+      "bytes": 2466276
+    },
+    {
+      "file": "public/models/workshop/packing-boxes.glb",
+      "bytes": 2143956
+    },
+    {
+      "file": "public/models/workshop/printer-p1.glb",
+      "bytes": 2061072
+    },
+    {
+      "file": "public/models/workshop/printer-a1.glb",
+      "bytes": 2026844
+    },
+    {
+      "file": "public/images/workshop/wall-filament-rack.png",
+      "bytes": 1549811
+    },
+    {
+      "file": "public/models/workshop/room-module.glb",
+      "bytes": 1354316
+    },
+    {
+      "file": "public/images/hub/cyber/filaments.png",
+      "bytes": 1166163
+    },
+    {
+      "file": "public/images/hub/filaments.png",
+      "bytes": 1166163
+    },
+    {
+      "file": "public/models/workshop/plant.glb",
+      "bytes": 1162140
+    },
+    {
+      "file": "public/images/hub/cyber/printers.png",
+      "bytes": 1142392
+    },
+    {
+      "file": "public/images/hub/printers.png",
+      "bytes": 1142392
+    }
+  ]
+}

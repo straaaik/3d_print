@@ -1,0 +1,45 @@
+- main:
+  - link "Открыть профиль":
+    - /url: /settings?section=profile
+    - text: K Kumo Администратор
+  - button "Меню пользователя"
+  - navigation:
+    - link "Заказы":
+      - /url: /orders
+    - link "Статистика":
+      - /url: /stats
+    - link "Калькулятор":
+      - /url: /calculator
+    - link "Товары":
+      - /url: /products
+    - link "Филаменты":
+      - /url: /filaments
+    - link "Принтеры":
+      - /url: /printers
+    - link "Мастерская":
+      - /url: /workshop
+  - heading "KUMO-CRM // МАСТЕРСКАЯ" [level=1]
+  - text: ONLINE
+  - button "[ Отменить ]" [disabled]
+  - button "[ Повторить ]" [disabled]
+  - button "[ Редактировать ]"
+  - button "Найти принтер": Найти принтер в мастерской...
+  - strong: "0"
+  - paragraph: ПРИНТЕРОВ В КОМНАТЕ
+  - strong: 14 × 10
+  - paragraph: МЕТРАЖ (140 М²)
+  - strong: Основная мастерская
+  - paragraph: ВЫБРАННАЯ КОМНАТА
+  - button "[ 3D ]"
+  - button "[ 2D ]"
+  - button "[ Общий вид ]"
+  - button "Повернуть камеру влево (45°)"
+  - button "Повернуть камеру вправо (45°)"
+  - button "Приблизить (+)"
+  - button "Отдалить (-)"
+  - button "[ Управление ]"
+  - text: "DATABASE: SUPABASE CLOUD • CACHE: LOCALSTORAGE |"
+  - status: Локальная планировка
+  - text: 0 ПРИНТЕРОВ • 0 КАТУШЕК | RUNTIME READY
+- contentinfo: 3D LABS · WORKSHOP RUNTIME v2.4 ИНТЕРАКТИВНОЕ 3D-ПРОСТРАНСТВО МАСТЕРСКОЙ
+- alert

@@ -1,26 +1,29 @@
 /**
  * ============================================================================
- * ЕДИНАЯ СИСТЕМА ФОРМУЛ И РАСЧЕТОВ 3D-ПЕЧАТИ (3D LABS FORMULAS ENGINE)
+ * ЕДИНАЯ СИСТЕМА ФОРМУЛ И РАСЧЕТОВ 3D-ПЕЧАТИ (KUMO CRM FORMULAS ENGINE)
  * ============================================================================
- * 
+ *
  * Данный модуль содержит все математические, производственные, складские
  * и финансовые формулы приложения. Все формулы централизованы, протестированы
  * и снабжены подробными комментариями и JSDoc.
  */
 
-import { 
-  Filament, 
-  Printer, 
-  Settings, 
-  SavedCalculation, 
-  CustomCostItem, 
-  AssemblyPrintedPart, 
-  AssemblyHardwareItem, 
-  Order, 
-  OrderStatus 
+import type {
+  Filament,
+  Printer,
+  Settings,
+  SavedCalculation,
+  CustomCostItem,
+  CustomCostMode,
+  AssemblyPrintedPart,
+  AssemblyHardwareItem,
+  AssemblyElectronicsItem,
+  Order
 } from '../types';
 import { timeToHours } from './format';
-import { detectMaterialDifficulty, MaterialDifficultyConfig } from './materialDifficulty';
+import { resolveLaborAccountingMode } from './costAccounting';
+import { resolveMaterialDifficulty } from './materialDifficulty';
+import type { MaterialDifficultyConfig } from './materialDifficulty';
 
 // ============================================================================
 // 1. БАЗОВЫЕ УТИЛИТЫ ОКРУГЛЕНИЯ
@@ -30,8 +33,9 @@ import { detectMaterialDifficulty, MaterialDifficultyConfig } from './materialDi
  * Округление числа до 2 знаков после запятой (копейки)
  */
 export function round2(num: number | undefined | null): number {
-  if (num === undefined || num === null || isNaN(num)) return 0;
-  return Math.round(num * 100) / 100;
+  if (num === undefined || num === null || !Number.isFinite(num)) return 0;
+  const sign = Math.sign(num) || 1;
+  return sign * Math.round((Math.abs(num) + Number.EPSILON) * 100) / 100;
 }
 
 /**
@@ -78,8 +82,8 @@ export function calcMaterialCost(weightG: number, filament: Filament | null): nu
  * Формула: Время_печати(ч) * (Мощность_принтера(Вт) / 1000) * Тариф_за_кВтч(₽)
  */
 export function calcElectricityCost(
-  printHours: number, 
-  printer: Printer | null, 
+  printHours: number,
+  printer: Printer | null,
   electricityRate: number = 4.89
 ): number {
   if (!printer || !printer.power_w) return 0;
@@ -101,8 +105,8 @@ export function calcDepreciationCost(printHours: number, printer: Printer | null
  * Формула: Материал + Электроэнергия + Амортизация
  */
 export function calcPrintDirectCost(
-  materialCost: number, 
-  electricityCost: number, 
+  materialCost: number,
+  electricityCost: number,
   depreciationCost: number
 ): number {
   return round2(materialCost + electricityCost + depreciationCost);
@@ -131,8 +135,8 @@ export function calcLaborCost(laborMinutes: number, laborRatePerHour: number = 6
  * Формула: (Базовая_цена * (Процент_срочности / 100)) + Фиксированная_сумма_срочности
  */
 export function calcUrgencyFee(
-  basePrice: number, 
-  urgencyPercent: number = 0, 
+  basePrice: number,
+  urgencyPercent: number = 0,
   urgencyAmount: number = 0
 ): number {
   const percentFee = urgencyPercent > 0 ? (basePrice * urgencyPercent) / 100 : 0;
@@ -144,8 +148,8 @@ export function calcUrgencyFee(
  * Формула: (Цена_со_срочностью * (Процент_скидки / 100)) + Фиксированная_скидка
  */
 export function calcDiscountTotal(
-  price: number, 
-  discountPercent: number = 0, 
+  price: number,
+  discountPercent: number = 0,
   discountAmount: number = 0
 ): number {
   const percentDisc = discountPercent > 0 ? (price * discountPercent) / 100 : 0;
@@ -163,6 +167,8 @@ export interface CustomCostBreakdownItem {
   amount: number;
   isPerUnit: boolean;
   totalAmount: number;
+  target: 'cost' | 'profit';
+  mode: CustomCostMode;
 }
 
 export interface DetailedCalculationResult {
@@ -172,13 +178,17 @@ export interface DetailedCalculationResult {
   laborCost: number;
   defectCost: number;
   customCostsTotal: number;
+  customCostsExpenseTotal: number;
+  customCostsProfitTotal: number;
+  customCostsNoMarkupTotal: number;
   customCostsBreakdown: CustomCostBreakdownItem[];
-  
+
   printDirectCost: number;
   printBaseSubtotal: number;
   printFinalPrice: number;
 
   isOwnerLabor: boolean;
+  laborMode: CustomCostMode;
   isLaborPerUnit: boolean;
   laborMinutesPerUnit: number;
   effectiveLaborMinutes: number;
@@ -199,25 +209,33 @@ export interface DetailedCalculationResult {
   minOrderPrice: number;
   isMinOrderApplied: boolean;
   calculatedFinalPrice: number;
+  computedFinalPrice: number;
+  agreedPrice: number | null;
+  priceAdjustment: number;
+  isBelowCost: boolean;
 
   totalBaseCost: number;
   totalFinalPrice: number;
-  
+
   baseCostPerUnit: number;
   finalPricePerUnit: number;
 
   profitTotal: number;
+  plannedProfit: number;
   profitPerUnit: number;
   marginPercent: number;
+  markupPercent: number;
 }
 
 export interface CalculateCostParams {
   weightG: number;
+  days?: number;
   hours: number;
   minutes: number;
   laborMinutes: number;
   laborRatePerHour?: number;
   isOwnerLabor?: boolean;
+  laborMode?: CustomCostMode;
   isLaborPerUnit?: boolean;
   markupPercent?: number;
   defectPercent?: number;
@@ -227,6 +245,7 @@ export interface CalculateCostParams {
   discountAmount?: number;
   urgencyPercent?: number;
   urgencyAmount?: number;
+  agreedPrice?: number | null;
   filament: Filament | null;
   printer: Printer | null;
   settings: Settings | null;
@@ -236,110 +255,143 @@ export interface CalculateCostParams {
  * Главная функция расчета себестоимости и розничной цены единичного 3D-изделия или тиража
  */
 export function calculatePrintCost(params: CalculateCostParams): DetailedCalculationResult {
-  const { 
-    weightG, 
-    hours, 
-    minutes, 
-    laborMinutes, 
+  const nonNegative = (value: number) => Number.isFinite(value) ? Math.max(0, value) : 0;
+  const {
+    weightG,
+    days = 0,
+    hours,
+    minutes,
+    laborMinutes,
     laborRatePerHour,
     isOwnerLabor: customIsOwnerLabor,
     isLaborPerUnit: customIsLaborPerUnit,
     markupPercent: customMarkupPercent,
     defectPercent: customDefectPercent,
     customCostItems = [],
-    quantity, 
+    quantity,
     discountPercent = 0,
     discountAmount = 0,
     urgencyPercent = 0,
     urgencyAmount = 0,
-    filament, 
-    printer, 
-    settings 
-  } = params;
-  
+    filament,
+    printer,
+    settings
+  } = {
+    ...params,
+    weightG: nonNegative(params.weightG),
+    days: nonNegative(params.days ?? 0),
+    hours: nonNegative(params.hours),
+    minutes: nonNegative(params.minutes),
+    laborMinutes: nonNegative(params.laborMinutes),
+    quantity: Math.max(1, Math.trunc(nonNegative(params.quantity))),
+  };
+
   const safeQuantity = Math.max(1, quantity || 1);
-  const printTimeHours = timeToHours(hours, minutes);
+  const printTimeHours = timeToHours(hours, minutes, days);
   const electricityRate = settings?.electricity_rate ?? 4.89;
-  
+
+
   // 1. Материал
   const materialCost = calcMaterialCost(weightG, filament);
-  
+
   // 2. Электричество
   const electricityCost = calcElectricityCost(printTimeHours, printer, electricityRate);
-  
+
   // 3. Амортизация принтера
   const depreciationCost = calcDepreciationCost(printTimeHours, printer);
 
   // 4. Прямые производственные затраты печати (нить + ток + амортизация)
   const printDirectCost = calcPrintDirectCost(materialCost, electricityCost, depreciationCost);
-  
+
   // 5. Брак
-  const effectiveDefectPercent = customDefectPercent !== undefined 
-    ? customDefectPercent 
+  const effectiveDefectPercent = customDefectPercent !== undefined
+    ? customDefectPercent
     : (settings?.default_defect_percent ?? 5);
   const defectCost = calcDefectCost(printDirectCost, effectiveDefectPercent);
 
   // Базовая себестоимость печати с учетом брака
   const printBaseSubtotal = round2(printDirectCost + defectCost);
 
-  // 6. Определение сложности материала и наценки
-  const materialDifficulty = filament ? detectMaterialDifficulty(filament.name) : null;
-  
-  let effectiveMarkupPercent: number;
-  if (customMarkupPercent !== undefined) {
-    effectiveMarkupPercent = customMarkupPercent;
-  } else if (settings?.enable_material_difficulty !== false && materialDifficulty) {
-    const configuredMarkup = settings?.material_multipliers?.[materialDifficulty.id];
-    effectiveMarkupPercent = configuredMarkup !== undefined 
-      ? configuredMarkup 
-      : materialDifficulty.defaultMarkup;
-  } else {
-    effectiveMarkupPercent = settings?.default_markup_percent ?? 100;
-  }
-
-  const printFinalPrice = round2(printBaseSubtotal * (1 + effectiveMarkupPercent / 100));
-  
-  // 7. Труд мастера
-  const isLaborPerUnit = customIsLaborPerUnit !== undefined 
-    ? customIsLaborPerUnit 
+  // 6. Труд мастера
+  const isLaborPerUnit = customIsLaborPerUnit !== undefined
+    ? customIsLaborPerUnit
     : (settings?.is_labor_per_unit_default ?? false);
   const effectiveLaborMinutes = isLaborPerUnit ? laborMinutes * safeQuantity : laborMinutes;
 
   const effectiveLaborRate = laborRatePerHour !== undefined ? laborRatePerHour : (settings?.labor_rate_per_hour ?? 600);
   const laborCost = calcLaborCost(effectiveLaborMinutes, effectiveLaborRate);
 
-  // Личный труд владельца (идет в чистую прибыль, а не в расходную себестоимость)
-  const isOwnerLabor = customIsOwnerLabor !== undefined 
-    ? customIsOwnerLabor 
+  const legacyOwnerLabor = customIsOwnerLabor !== undefined
+    ? customIsOwnerLabor
     : (settings?.is_owner_labor_default ?? false);
+  const laborMode = resolveLaborAccountingMode(legacyOwnerLabor, params.laborMode);
+  const isOwnerLabor = laborMode === 'profit_only';
   const laborInCost = isOwnerLabor ? 0 : laborCost;
-  
-  // 8. Дополнительные расходы и услуги
+  const laborNoMarkup = laborMode === 'cost_no_markup' ? laborCost : 0;
+
+  // 7. Дополнительные расходы и услуги (разделение на себестоимость и прибыль)
   const customCostsBreakdown: CustomCostBreakdownItem[] = [];
-  let customCostsTotal = 0;
+  let customCostsExpenseTotal = 0;
+  let customCostsProfitTotal = 0;
+  let customCostsNoMarkupTotal = 0;
 
   for (const item of customCostItems) {
     if (!item.isEnabled) continue;
-    const itemAmount = item.amount || 0;
+    // Legacy signed adjustments must not be silently repriced by the new modes.
+    const itemAmount = Number.isFinite(item.amount) ? item.amount : 0;
     const isPerUnit = Boolean(item.isPerUnit);
     const itemTotal = isPerUnit ? itemAmount * safeQuantity : itemAmount;
-    
+    const mode: CustomCostMode = item.mode ?? (item.target === 'profit' ? 'profit_only' : 'cost_with_markup');
+    const target: 'cost' | 'profit' = mode === 'profit_only' ? 'profit' : 'cost';
+
     customCostsBreakdown.push({
       id: item.id,
       name: item.name,
       amount: itemAmount,
       isPerUnit,
       totalAmount: itemTotal,
+      target,
+      mode,
     });
-    customCostsTotal += itemTotal;
-  }
-  customCostsTotal = round2(customCostsTotal);
 
-  // 9. Итого себестоимость (Печать + Брак + Наемный труд + Доп. расходы)
-  const totalBaseCost = round2(printBaseSubtotal + laborInCost + customCostsTotal);
-  
-  // 10. Базовая розничная цена (до срочности и скидок)
-  const baseRetailPrice = round2(printFinalPrice + laborCost + customCostsTotal);
+    if (target === 'profit') {
+      customCostsProfitTotal += itemTotal;
+    } else if (mode === 'cost_no_markup') {
+      customCostsNoMarkupTotal += itemTotal;
+      customCostsExpenseTotal += itemTotal;
+    } else {
+      customCostsExpenseTotal += itemTotal;
+    }
+  }
+  customCostsExpenseTotal = round2(customCostsExpenseTotal);
+  customCostsProfitTotal = round2(customCostsProfitTotal);
+  customCostsNoMarkupTotal = round2(customCostsNoMarkupTotal);
+  const customCostsTotal = round2(customCostsExpenseTotal + customCostsProfitTotal);
+
+  // 8. Итого себестоимость (Печать + Брак + Наемный труд + Услуги в себестоимость)
+  const totalBaseCost = round2(printBaseSubtotal + laborInCost + customCostsExpenseTotal);
+
+  // 9. Определение сложности материала и наценки
+  const materialDifficulty = filament ? resolveMaterialDifficulty(filament) : null;
+
+  let effectiveMarkupPercent: number;
+  if (customMarkupPercent !== undefined) {
+    effectiveMarkupPercent = customMarkupPercent;
+  } else if (settings?.enable_material_difficulty !== false && materialDifficulty) {
+    const configuredMarkup = settings?.material_multipliers?.[materialDifficulty.id];
+    effectiveMarkupPercent = configuredMarkup !== undefined
+      ? configuredMarkup
+      : materialDifficulty.defaultMarkup;
+  } else {
+    effectiveMarkupPercent = settings?.default_markup_percent ?? 100;
+  }
+
+  // Pass-through labor and services are expenses, but receive no markup.
+  const noMarkupTotal = round2(customCostsNoMarkupTotal + laborNoMarkup);
+  const printFinalPrice = round2((totalBaseCost - noMarkupTotal) * (1 + effectiveMarkupPercent / 100) + noMarkupTotal);
+
+  // 10. Базовая розничная цена (включает себестоимость с наценкой + личный труд в прибыль + услуги в прибыль)
+  const baseRetailPrice = round2(printFinalPrice + (isOwnerLabor ? laborCost : 0) + customCostsProfitTotal);
 
   // 11. Наценка за срочность (Urgency Fee)
   const safeUrgencyPercent = Math.max(0, urgencyPercent || 0);
@@ -357,19 +409,25 @@ export function calculatePrintCost(params: CalculateCostParams): DetailedCalcula
   const calculatedFinalPrice = priceAfterDiscount;
   const minOrderPrice = settings?.min_order_price ?? 0;
   const isMinOrderApplied = minOrderPrice > 0 && calculatedFinalPrice < minOrderPrice && (baseRetailPrice > 0 || calculatedFinalPrice > 0);
-  const totalFinalPrice = isMinOrderApplied ? minOrderPrice : calculatedFinalPrice;
-  
+  const computedFinalPrice = round2(isMinOrderApplied ? minOrderPrice : calculatedFinalPrice);
+  const agreedPrice = params.agreedPrice !== null && params.agreedPrice !== undefined &&
+    Number.isFinite(params.agreedPrice) && params.agreedPrice >= 0 ? round2(params.agreedPrice) : null;
+  const totalFinalPrice = agreedPrice ?? computedFinalPrice;
+  const priceAdjustment = round2(totalFinalPrice - computedFinalPrice);
+  const isBelowCost = totalFinalPrice < totalBaseCost;
+
   // 14. Поштучные показатели
   const baseCostPerUnit = round2(totalBaseCost / safeQuantity);
   const finalPricePerUnit = round2(totalFinalPrice / safeQuantity);
 
   // 15. Прибыль и маржинальность
   const profitTotal = round2(totalFinalPrice - totalBaseCost);
-  const profitPerUnit = safeQuantity > 1 
-    ? round2(finalPricePerUnit - baseCostPerUnit) 
+  const profitPerUnit = safeQuantity > 1
+    ? round2(finalPricePerUnit - baseCostPerUnit)
     : profitTotal;
   const marginPercent = calcMarginPercent(profitTotal, totalFinalPrice);
-  
+  const markupPercent = calcMarkupPercent(profitTotal, totalBaseCost);
+
   return {
     materialCost,
     electricityCost,
@@ -377,11 +435,15 @@ export function calculatePrintCost(params: CalculateCostParams): DetailedCalcula
     laborCost,
     defectCost,
     customCostsTotal,
+    customCostsExpenseTotal,
+    customCostsProfitTotal,
+    customCostsNoMarkupTotal,
     customCostsBreakdown,
     printDirectCost,
     printBaseSubtotal,
     printFinalPrice,
     isOwnerLabor,
+    laborMode,
     isLaborPerUnit,
     laborMinutesPerUnit: laborMinutes,
     effectiveLaborMinutes,
@@ -399,14 +461,136 @@ export function calculatePrintCost(params: CalculateCostParams): DetailedCalcula
     minOrderPrice,
     isMinOrderApplied,
     calculatedFinalPrice,
+    computedFinalPrice,
+    agreedPrice,
+    priceAdjustment,
+    isBelowCost,
     totalBaseCost,
     totalFinalPrice,
     baseCostPerUnit,
     finalPricePerUnit,
     profitTotal,
+    plannedProfit: profitTotal,
     profitPerUnit,
     marginPercent,
+    markupPercent,
   };
+}
+
+export interface FinancialOutcome {
+  plannedProfit: number;
+  actualProfit: number;
+  debt: number;
+}
+
+/** Financial indicators use the amount actually received, never the order's expected price. */
+export function calculateFinancialOutcome(finalPrice: number, cost: number, payment: number): FinancialOutcome {
+  const safePrice = Number.isFinite(finalPrice) ? Math.max(0, finalPrice) : 0;
+  const safeCost = Number.isFinite(cost) ? Math.max(0, cost) : 0;
+  const safePayment = Number.isFinite(payment) ? Math.max(0, payment) : 0;
+  return {
+    plannedProfit: round2(safePrice - safeCost),
+    actualProfit: round2(safePayment - safeCost),
+    debt: round2(Math.max(0, safePrice - safePayment)),
+  };
+}
+
+export interface ProjectCalculationLine {
+  inputs?: CalculateCostParams;
+  /** Display quantity only. result already contains the full batch price and cost. */
+  quantity: number;
+  result: DetailedCalculationResult;
+}
+
+export interface CalculateProjectTotalsParams {
+  lines: ProjectCalculationLine[];
+  urgencyPercent?: number;
+  urgencyAmount?: number;
+  discountPercent?: number;
+  discountAmount?: number;
+  minOrderPrice?: number;
+  agreedPrice?: number | null;
+  payment?: number;
+}
+
+export interface ProjectTotalsResult extends FinancialOutcome {
+  marginPercent: number;
+  quantity: number;
+  payment: number;
+  totalBaseCost: number;
+  baseRetailPrice: number;
+  urgencyPercent: number;
+  urgencyAmount: number;
+  urgencyCost: number;
+  priceWithUrgency: number;
+  discountPercent: number;
+  discountAmount: number;
+  discountTotal: number;
+  calculatedFinalPrice: number;
+  minOrderPrice: number;
+  isMinOrderApplied: boolean;
+  computedFinalPrice: number;
+  agreedPrice: number | null;
+  priceAdjustment: number;
+  totalFinalPrice: number;
+  profitTotal: number;
+  isBelowCost: boolean;
+}
+
+/** Applies project adjustments to finalized line totals, without repeating line discounts. */
+export function calculateProjectTotals(params: CalculateProjectTotalsParams): ProjectTotalsResult {
+  const positive = (value: number | undefined) => Number.isFinite(value) ? Math.max(0, value ?? 0) : 0;
+  const quantity = params.lines.reduce((total, line) => total + Math.max(0, Math.trunc(positive(line.quantity))), 0);
+  const totalBaseCost = round2(params.lines.reduce((total, line) => total + positive(line.result.totalBaseCost), 0));
+  const baseRetailPrice = round2(params.lines.reduce((total, line) => total + positive(line.result.totalFinalPrice), 0));
+  const urgencyPercent = positive(params.urgencyPercent);
+  const urgencyAmount = positive(params.urgencyAmount);
+  const urgencyCost = calcUrgencyFee(baseRetailPrice, urgencyPercent, urgencyAmount);
+  const priceWithUrgency = round2(baseRetailPrice + urgencyCost);
+  const discountPercent = positive(params.discountPercent);
+  const discountAmount = positive(params.discountAmount);
+  const discountTotal = calcDiscountTotal(priceWithUrgency, discountPercent, discountAmount);
+  const calculatedFinalPrice = round2(Math.max(0, priceWithUrgency - discountTotal));
+  const minOrderPrice = positive(params.minOrderPrice);
+  const isMinOrderApplied = minOrderPrice > 0 && calculatedFinalPrice < minOrderPrice &&
+    (baseRetailPrice > 0 || calculatedFinalPrice > 0);
+  const computedFinalPrice = round2(isMinOrderApplied ? minOrderPrice : calculatedFinalPrice);
+  const agreedPrice = params.agreedPrice !== null && params.agreedPrice !== undefined &&
+    Number.isFinite(params.agreedPrice) && params.agreedPrice >= 0 ? round2(params.agreedPrice) : null;
+  const totalFinalPrice = agreedPrice ?? computedFinalPrice;
+  const priceAdjustment = round2(totalFinalPrice - computedFinalPrice);
+  const financial = calculateFinancialOutcome(totalFinalPrice, totalBaseCost, params.payment ?? 0);
+  const payment = Number.isFinite(params.payment) ? Math.max(0, params.payment ?? 0) : 0;
+
+  return {
+    quantity, payment, totalBaseCost, baseRetailPrice, urgencyPercent, urgencyAmount, urgencyCost,
+    priceWithUrgency, discountPercent, discountAmount, discountTotal, calculatedFinalPrice,
+    minOrderPrice, isMinOrderApplied, computedFinalPrice, agreedPrice, priceAdjustment,
+    totalFinalPrice, profitTotal: financial.plannedProfit, isBelowCost: totalFinalPrice < totalBaseCost,
+    marginPercent: calcMarginPercent(financial.plannedProfit, totalFinalPrice),
+    ...financial,
+  };
+}
+
+/** Weight/time in each result already describe its batch; never multiply them by quantity again. */
+export function calculateProjectResources(lines: ProjectCalculationLine[]) {
+  const positive = (value: number | undefined) => Number.isFinite(value) ? Math.max(0, value ?? 0) : 0;
+  const materials = new Map<string, { id: string; name: string; grams: number }>();
+  let weightG = 0;
+  let printHours = 0;
+  for (const line of lines) {
+    const input = line.inputs;
+    if (!input) continue;
+    const weight = Number.isFinite(input.weightG) ? Math.max(0, input.weightG) : 0;
+    weightG += weight;
+    printHours += positive(input.days) * 24 + positive(input.hours) + positive(input.minutes) / 60;
+    if (weight > 0) {
+      const id = input.filament?.id ?? 'unselected';
+      const current = materials.get(id) ?? { id, name: input.filament?.name ?? 'Материал не выбран', grams: 0 };
+      materials.set(id, { ...current, grams: current.grams + weight });
+    }
+  }
+  return { positionCount: lines.length, weightG, printHours, materials: [...materials.values()] };
 }
 
 
@@ -423,23 +607,28 @@ export interface AssemblyTotalsResult {
   hwBaseCost: number;
   hwFinalPrice: number;
   totalHwPieces: number;
+  electronicsBaseCost: number;
+  electronicsFinalPrice: number;
+  totalElectronicsPieces: number;
   laborCost: number;
   effectiveLaborBaseCost: number;
   grandBaseCost: number;
   grandFinalPrice: number;
   profit: number;
   marginPercent: number;
+  markupPercent: number;
 }
 
 /**
- * Расчет сводных параметров и стоимости сборного изделия (3D детали + крепеж + сборка)
+ * Расчет сводных параметров и стоимости сборного изделия (3D детали + крепеж + электроника + сборка)
  */
 export function calculateAssemblyTotals(
   parts: AssemblyPrintedPart[],
   hardware: AssemblyHardwareItem[],
   assemblyLaborMinutes: number | string,
   laborRate: number = 600,
-  isOwnerLabor: boolean = false
+  isOwnerLabor: boolean = false,
+  electronics: AssemblyElectronicsItem[] = []
 ): AssemblyTotalsResult {
   let totalWeight = 0;
   let totalMinutesTotal = 0;
@@ -465,8 +654,19 @@ export function calculateAssemblyTotals(
     hwFinalPrice += (h.price_per_unit || 0) * qty;
   });
 
-  const laborMins = typeof assemblyLaborMinutes === 'string' 
-    ? parseInt(assemblyLaborMinutes, 10) || 0 
+  let electronicsBaseCost = 0;
+  let electronicsFinalPrice = 0;
+  let totalElectronicsPieces = 0;
+
+  electronics.forEach((el) => {
+    const qty = el.quantity || 1;
+    totalElectronicsPieces += qty;
+    electronicsBaseCost += (el.cost_per_unit || 0) * qty;
+    electronicsFinalPrice += (el.price_per_unit || 0) * qty;
+  });
+
+  const laborMins = typeof assemblyLaborMinutes === 'string'
+    ? parseInt(assemblyLaborMinutes, 10) || 0
     : assemblyLaborMinutes || 0;
   const laborCost = calcLaborCost(laborMins, laborRate);
 
@@ -477,10 +677,11 @@ export function calculateAssemblyTotals(
   // а целиком переходит в чистую прибыль
   const effectiveLaborBaseCost = isOwnerLabor ? 0 : laborCost;
 
-  const grandBaseCost = round2(partsBaseCost + hwBaseCost + effectiveLaborBaseCost);
-  const grandFinalPrice = round2(partsFinalPrice + hwFinalPrice + laborCost);
+  const grandBaseCost = round2(partsBaseCost + hwBaseCost + electronicsBaseCost + effectiveLaborBaseCost);
+  const grandFinalPrice = round2(partsFinalPrice + hwFinalPrice + electronicsFinalPrice + laborCost);
   const profit = round2(grandFinalPrice - grandBaseCost);
   const marginPercent = calcMarginPercent(profit, grandFinalPrice);
+  const markupPercent = calcMarkupPercent(profit, grandBaseCost);
 
   return {
     totalWeight: round2(totalWeight),
@@ -491,12 +692,16 @@ export function calculateAssemblyTotals(
     hwBaseCost: round2(hwBaseCost),
     hwFinalPrice: round2(hwFinalPrice),
     totalHwPieces,
+    electronicsBaseCost: round2(electronicsBaseCost),
+    electronicsFinalPrice: round2(electronicsFinalPrice),
+    totalElectronicsPieces,
     laborCost,
     effectiveLaborBaseCost,
     grandBaseCost,
     grandFinalPrice,
     profit,
     marginPercent,
+    markupPercent,
   };
 }
 
@@ -573,12 +778,16 @@ export function calculateWarehouseMetrics(savedCalculations: SavedCalculation[])
 // 6. ФОРМУЛЫ ЗАКАЗОВ И ФИНАНСОВ (ORDERS FINANCIALS & KPI)
 // ============================================================================
 
-export interface OrderFinancialsResult {
+export interface OrderFinancialsResult extends FinancialOutcome {
   baseAmount: number;
   urgencyCost: number;
   priceWithUrgency: number;
   discountTotal: number;
   finalAmount: number;
+  computedFinalAmount: number;
+  agreedPrice: number | null;
+  priceAdjustment: number;
+  payment: number;
 }
 
 /**
@@ -586,7 +795,9 @@ export interface OrderFinancialsResult {
  */
 export function calculateOrderFinancials(order: Partial<Order> | null | undefined): OrderFinancialsResult {
   if (!order) {
-    return { baseAmount: 0, urgencyCost: 0, priceWithUrgency: 0, discountTotal: 0, finalAmount: 0 };
+    return { baseAmount: 0, urgencyCost: 0, priceWithUrgency: 0, discountTotal: 0, finalAmount: 0,
+      computedFinalAmount: 0, agreedPrice: null, priceAdjustment: 0, payment: 0,
+      ...calculateFinancialOutcome(0, 0, 0) };
   }
   const base = Math.max(0, order.base_amount !== undefined ? order.base_amount : (order.amount || 0));
 
@@ -610,7 +821,11 @@ export function calculateOrderFinancials(order: Partial<Order> | null | undefine
   }
   discountTotal = round2(discountTotal);
 
-  const finalAmount = round2(Math.max(0, priceWithUrgency - discountTotal));
+  const computedFinalAmount = round2(Math.max(0, priceWithUrgency - discountTotal));
+  const agreedPrice = typeof order.agreed_price === 'number' && Number.isFinite(order.agreed_price)
+    && order.agreed_price >= 0 ? round2(order.agreed_price) : null;
+  const finalAmount = agreedPrice ?? computedFinalAmount;
+  const payment = Number.isFinite(order.payment) ? Math.max(0, order.payment ?? 0) : 0;
 
   return {
     baseAmount: base,
@@ -618,11 +833,14 @@ export function calculateOrderFinancials(order: Partial<Order> | null | undefine
     priceWithUrgency,
     discountTotal,
     finalAmount,
+    computedFinalAmount, agreedPrice, priceAdjustment: round2(finalAmount - computedFinalAmount), payment,
+    ...calculateFinancialOutcome(finalAmount, order.cost ?? 0, payment),
   };
 }
 
 export interface OrdersSummaryKPIResult {
   totalIncome: number;
+  receivedPayments: number;
   totalExpenses: number;
   netProfitTotal: number;
   totalMarginPercent: number;
@@ -643,6 +861,7 @@ export function calculateOrdersSummaryKPI(orders: Order[]): OrdersSummaryKPIResu
 
   // Выручка
   const totalIncome = round2(incomeOrders.reduce((sum, o) => sum + (o.amount || 0), 0));
+  const receivedPayments = round2(incomeOrders.reduce((sum, o) => sum + Math.max(0, o.payment || 0), 0));
 
   // Расходы (прямые расходы + производственная себестоимость выполненных заказов)
   const directExpenses = expenseOrders.reduce((sum, o) => sum + (o.amount || 0), 0);
@@ -653,14 +872,14 @@ export function calculateOrdersSummaryKPI(orders: Order[]): OrdersSummaryKPIResu
   const netProfitTotal = round2(
     orders.reduce((acc, o) => {
       if (o.type === 'income') {
-        return acc + ((o.amount || 0) - (o.cost || 0));
+        return acc + calculateFinancialOutcome(o.amount || 0, o.cost || 0, o.payment || 0).actualProfit;
       }
       return acc - (o.amount || 0);
     }, 0)
   );
 
   // Маржинальность
-  const totalMarginPercent = calcMarginPercent(netProfitTotal, totalIncome);
+  const totalMarginPercent = calcMarginPercent(netProfitTotal, receivedPayments);
 
   // Неоплаченные остатки
   const unpaidSum = round2(
@@ -678,6 +897,7 @@ export function calculateOrdersSummaryKPI(orders: Order[]): OrdersSummaryKPIResu
 
   return {
     totalIncome,
+    receivedPayments,
     totalExpenses,
     netProfitTotal,
     totalMarginPercent,
@@ -700,7 +920,7 @@ export function calculateOrdersSummaryKPI(orders: Order[]): OrdersSummaryKPIResu
  * Формула: (Мощность(Вт) / 1000 * Тариф_кВтч) + (Цена_принтера / Ресурс_ч)
  */
 export function calculatePrinterHourlyCost(
-  printer: Printer | null, 
+  printer: Printer | null,
   electricityRate: number = 4.89
 ): number {
   if (!printer) return 0;

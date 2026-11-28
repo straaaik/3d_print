@@ -1,8 +1,22 @@
 import { Filament, Printer, Settings, SavedCalculation, Order, ProductCollection } from '../types';
+/* eslint-disable @typescript-eslint/no-explicit-any -- Supabase schema types are not generated in this project yet. */
 import { generateRandomSeedData, SeedDataResult } from '../lib/seedGenerator';
-import { createClient } from '@/lib/supabase/client';
+import { createClient } from '../../lib/supabase/client';
+import { isMissingDiscountColumn, mergeDiscountSetting, writeSettingsWithDiscountFallback } from '../lib/discountSettings';
+import { captureStorageScope, DEV_STORAGE_SCOPE, getScopedStorageKey, getStorageScope, StorageScopeChangedError } from '../lib/storageScope';
+import { createDataBackup, parseDataBackup, type ParsedDataBackup, type DataBackupSnapshot } from '../lib/dataBackup';
+import { readVersionedJson, writeVersionedJson } from '../lib/versionedStorage';
+import { emptyFoundationState, foundationStorageKey, isFoundationState, loadFoundationState } from '../lib/foundationStorage';
+import { exportBusinessBackup, maintenanceStorage, replaceBusinessSnapshot } from './businessMaintenance';
+import { createInventoryRepository, inventoryBrowserLock, type BusinessCommand } from './inventoryRepository';
+import { createInventoryTransport } from './inventoryTransport';
+import { projectInventoryProducts, projectInventoryOrders } from '../lib/inventoryProjection';
+import { isCatalogCommand, type CatalogRestoreOptions } from '../lib/catalogCommands';
+import { isBusinessOrderCommand } from '../lib/businessOrders';
+import { backfillLegacyOrderItems } from '../lib/orderSnapshots';
+import { createProductionRecipe } from '../lib/productionRecipe';
 
-export const STORAGE_KEYS = {
+const STORAGE_BASE_KEYS = {
   FILAMENTS: '3d_calc_filaments',
   PRINTERS: '3d_calc_printers',
   SETTINGS: '3d_calc_settings',
@@ -10,7 +24,134 @@ export const STORAGE_KEYS = {
   ORDERS: '3d_calc_orders',
   COLLECTIONS: '3d_calc_collections',
   MONTHLY_GOALS: '3d_calc_monthly_goals',
+  SYNC_QUEUE: '3d_calc_sync_queue',
+} as const;
+
+export const STORAGE_KEYS = {
+  get FILAMENTS() { return getScopedStorageKey(STORAGE_BASE_KEYS.FILAMENTS); },
+  get PRINTERS() { return getScopedStorageKey(STORAGE_BASE_KEYS.PRINTERS); },
+  get SETTINGS() { return getScopedStorageKey(STORAGE_BASE_KEYS.SETTINGS); },
+  get SAVED_CALCULATIONS() { return getScopedStorageKey(STORAGE_BASE_KEYS.SAVED_CALCULATIONS); },
+  get ORDERS() { return getScopedStorageKey(STORAGE_BASE_KEYS.ORDERS); },
+  get COLLECTIONS() { return getScopedStorageKey(STORAGE_BASE_KEYS.COLLECTIONS); },
+  get MONTHLY_GOALS() { return getScopedStorageKey(STORAGE_BASE_KEYS.MONTHLY_GOALS); },
+  get SYNC_QUEUE() { return getScopedStorageKey(STORAGE_BASE_KEYS.SYNC_QUEUE); },
 };
+
+type SyncEntity = 'filaments' | 'printers' | 'settings' | 'saved_calculations' | 'orders' | 'collections' | 'monthly_goals';
+type SyncAction = 'upsert' | 'delete';
+
+interface SyncOperation {
+  entity: SyncEntity;
+  action: SyncAction;
+  id: string;
+  payload?: Record<string, unknown>;
+  queuedAt: string;
+  generation?: number;
+}
+
+export class DatabaseOperationError extends Error {
+  constructor(operation: string, readonly causeData?: unknown) {
+    const message = causeData instanceof Error ? causeData.message
+      : causeData && typeof causeData === 'object' && 'message' in causeData ? String(causeData.message) : '';
+    const conflict = message.match(/BUSINESS_[A-Z_]*CONFLICT/)?.[0];
+    super(`Сервер отклонил операцию: ${operation}${conflict ? ` (${conflict})` : ''}`);
+    this.name = 'DatabaseOperationError';
+  }
+}
+
+function readLocalJson<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    return readVersionedJson(maintenanceStorage(), key, fallback);
+  } catch (error) {
+    console.warn(`Повреждён локальный кэш «${key}», использовано безопасное значение.`, error);
+    return fallback;
+  }
+}
+
+function writeLocalJson<T>(key: string, value: T): void {
+  if (typeof window === 'undefined') return;
+  writeVersionedJson(window.localStorage, key, value);
+}
+
+function upsertLocalItem<T extends { id: string }>(key: string, item: T): T[] {
+  const current = readLocalJson<T[]>(key, []);
+  const next = current.map(existing => existing.id === item.id ? item : existing);
+  if (!current.some(existing => existing.id === item.id)) next.unshift(item);
+  writeLocalJson(key, next);
+  return next;
+}
+
+function deleteLocalItem<T extends { id: string }>(key: string, id: string): T[] {
+  const next = readLocalJson<T[]>(key, []).filter(item => item.id !== id);
+  writeLocalJson(key, next);
+  return next;
+}
+
+function withoutStlPayload(calculation: SavedCalculation): SavedCalculation {
+  const safeCalculation = { ...calculation };
+  delete safeCalculation.stl_file_data;
+  return safeCalculation;
+}
+
+function enqueueSyncOperation(operation: Omit<SyncOperation, 'queuedAt'>): void {
+  if (typeof window === 'undefined' || getStorageScope() === 'anonymous') return;
+  const queue = readLocalJson<SyncOperation[]>(STORAGE_KEYS.SYNC_QUEUE, []);
+  const withoutOlderVersion = queue.filter(item => !(item.entity === operation.entity && item.id === operation.id));
+  const generation = loadFoundationState(maintenanceStorage(), getStorageScope()).state.generation ?? 0;
+  withoutOlderVersion.push({ ...operation, generation, queuedAt: new Date().toISOString() });
+  writeLocalJson(STORAGE_KEYS.SYNC_QUEUE, withoutOlderVersion);
+}
+
+function removeSyncOperation(entity: SyncEntity, id: string): void {
+  if (typeof window === 'undefined') return;
+  const queue = readLocalJson<SyncOperation[]>(STORAGE_KEYS.SYNC_QUEUE, []);
+  writeLocalJson(STORAGE_KEYS.SYNC_QUEUE, queue.filter(item => !(item.entity === entity && item.id === id)));
+}
+
+function removeAllSyncOperations(entity: SyncEntity): void {
+  if (typeof window === 'undefined') return;
+  const queue = readLocalJson<SyncOperation[]>(STORAGE_KEYS.SYNC_QUEUE, []);
+  writeLocalJson(STORAGE_KEYS.SYNC_QUEUE, queue.filter(item => item.entity !== entity));
+}
+
+function isOfflineFailure(error: unknown): boolean {
+  if (error instanceof StorageScopeChangedError) return false;
+  if (error instanceof DatabaseOperationError) {
+    const cause = error.causeData;
+    return !!cause && typeof cause === 'object' && 'code' in cause && cause.code === ''
+      && 'message' in cause && /fetch|network|load failed/i.test(String(cause.message));
+  }
+  if (!(error instanceof Error)) return false;
+  return error.name === 'AuthRetryableFetchError' || (error.name === 'TypeError' && /fetch|network|load failed/i.test(error.message));
+}
+
+function isMissingColumnError(error: unknown, columnName?: string): boolean {
+  if (!error) return false;
+  const err = error as { code?: string; message?: string; details?: string; hint?: string; causeData?: any };
+  const target = err.causeData || err;
+  const code = target?.code;
+  const message = String(target?.message || (error instanceof Error ? error.message : ''));
+  const details = String(target?.details || '');
+  const text = `${message} ${details}`;
+
+  const isColCode = code === 'PGRST204' || code === '42703';
+  const isColText = /column.*does not exist/i.test(text) || /schema cache/i.test(text);
+
+  if (columnName) {
+    return (isColCode || isColText) && text.toLowerCase().includes(columnName.toLowerCase());
+  }
+  return isColCode || isColText;
+}
+
+function throwDatabaseError(operation: string, error: unknown): never {
+  throw new DatabaseOperationError(operation, error);
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
 
 const DEFAULT_SETTINGS: Settings = {
   currency: '₽',
@@ -31,27 +172,48 @@ const DEFAULT_SETTINGS: Settings = {
   default_markup_percent: 100,
   default_defect_percent: 5,
   default_urgency_percent: 25,
+  default_discount_percent: 5,
 };
 
 const DEFAULT_PRINTERS: Printer[] = [];
 const DEFAULT_FILAMENTS: Filament[] = [];
 const DEFAULT_SAVED_CALCULATIONS: SavedCalculation[] = [];
 const DEFAULT_ORDERS: Order[] = [];
+
 const DEFAULT_COLLECTIONS: ProductCollection[] = [];
 
-// Инициализация клиента Supabase
+// Инициализация клиента Supabase (базовый)
 export function getSupabaseClient() {
   return createClient();
 }
 
-// Проверка доступности Supabase
-export async function checkSupabaseConnection(): Promise<boolean> {
+// Получение клиента Supabase только при наличии активной авторизованной сессии
+export async function getAuthenticatedSupabaseClient() {
+  const scope = captureStorageScope();
+  if (process.env.NODE_ENV === 'development' && scope.owner === DEV_STORAGE_SCOPE) return null;
+  if (scope.owner === 'anonymous') throwDatabaseError('требуется вход в аккаунт', null);
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
   const client = getSupabaseClient();
-  if (!client) return false;
+  if (!client) return null;
 
   try {
-    const { error } = await (client as any).from('profiles').select('id').limit(1);
-    return !error;
+    const { data, error } = await client.auth.getUser();
+    scope.assertCurrent();
+    if (isOfflineFailure(error)) return null;
+    if (error || data?.user?.id !== scope.owner) throwDatabaseError('требуется повторный вход в аккаунт', error);
+    return client;
+  } catch (error) {
+    scope.assertCurrent();
+    if (isOfflineFailure(error)) return null;
+    throw error;
+  }
+}
+
+// Проверка доступности Supabase и наличия активной сессии
+export async function checkSupabaseConnection(): Promise<boolean> {
+  try {
+    const authClient = await getAuthenticatedSupabaseClient();
+    return !!authClient;
   } catch {
     return false;
   }
@@ -62,40 +224,35 @@ export async function checkSupabaseConnection(): Promise<boolean> {
 // ==========================================
 
 export async function getFilaments(): Promise<Filament[]> {
-  const client = getSupabaseClient();
-  
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+
   if (client) {
     try {
       const { data, error } = await (client as any)
         .from('filaments')
         .select('*')
         .order('created_at', { ascending: false });
+      scope.assertCurrent();
 
-      if (!error && data) {
-        // Синхронизируем локальный кэш
-        localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify(data));
-        return data as Filament[];
-      }
-      console.warn('Ошибка получения филаментов из Supabase, используем кэш:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error) throwDatabaseError('загрузка филаментов', error);
+      const filaments = (data || []) as Filament[];
+      writeLocalJson(STORAGE_KEYS.FILAMENTS, filaments);
+      return filaments;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  // Fallback на LocalStorage
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.FILAMENTS);
-    if (local) {
-      return JSON.parse(local);
-    }
-    localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify(DEFAULT_FILAMENTS));
-    return DEFAULT_FILAMENTS;
-  }
-  return [];
+  return readLocalJson<Filament[]>(STORAGE_KEYS.FILAMENTS, DEFAULT_FILAMENTS);
 }
 
 export async function saveFilament(filament: Omit<Filament, 'id'> & { id?: string }): Promise<Filament> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
   const id = filament.id || crypto.randomUUID();
   const newFilament = { ...filament, id };
 
@@ -106,70 +263,46 @@ export async function saveFilament(filament: Omit<Filament, 'id'> & { id?: strin
         .upsert(newFilament)
         .select()
         .single();
+      scope.assertCurrent();
 
-      if (!error && data) {
-        // Обновляем локальный кэш без повторного запроса к БД
-        const local = localStorage.getItem(STORAGE_KEYS.FILAMENTS);
-        const cached: Filament[] = local ? JSON.parse(local) : [];
-        const updated = cached.map(f => f.id === id ? (data as Filament) : f);
-        if (!cached.some(f => f.id === id)) updated.unshift(data as Filament);
-        localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify(updated));
-        return data as Filament;
-      }
-      console.warn('Ошибка сохранения филамента в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error || !data) throwDatabaseError('сохранение филамента', error);
+      const saved = data as Filament;
+      upsertLocalItem(STORAGE_KEYS.FILAMENTS, saved);
+      removeSyncOperation('filaments', saved.id);
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  // Fallback на LocalStorage
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.FILAMENTS);
-    const filaments: Filament[] = local ? JSON.parse(local) : [];
-    const index = filaments.findIndex(f => f.id === id);
-    
-    if (index >= 0) {
-      filaments[index] = newFilament as Filament;
-    } else {
-      filaments.unshift(newFilament as Filament);
-    }
-    
-    localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify(filaments));
-  }
-  
-  return newFilament as Filament;
+  const saved = newFilament as Filament;
+  upsertLocalItem(STORAGE_KEYS.FILAMENTS, saved);
+  enqueueSyncOperation({ entity: 'filaments', action: 'upsert', id, payload: saved as unknown as Record<string, unknown> });
+  return saved;
 }
 
 export async function deleteFilament(id: string): Promise<void> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
       const { error } = await (client as any).from('filaments').delete().eq('id', id);
-      if (!error) {
-        const local = localStorage.getItem(STORAGE_KEYS.FILAMENTS);
-        if (local) {
-          const filaments: Filament[] = JSON.parse(local);
-          const filtered = filaments.filter(f => f.id !== id);
-          localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify(filtered));
-        }
-        return;
-      }
-      console.warn('Ошибка удаления филамента из Supabase, удаляем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      scope.assertCurrent();
+      if (error) throwDatabaseError('удаление филамента', error);
+      deleteLocalItem<Filament>(STORAGE_KEYS.FILAMENTS, id);
+      removeSyncOperation('filaments', id);
+      return;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  // Fallback на LocalStorage
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.FILAMENTS);
-    if (local) {
-      const filaments: Filament[] = JSON.parse(local);
-      const filtered = filaments.filter(f => f.id !== id);
-      localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify(filtered));
-    }
-  }
+  deleteLocalItem<Filament>(STORAGE_KEYS.FILAMENTS, id);
+  if (isUuid(id)) enqueueSyncOperation({ entity: 'filaments', action: 'delete', id });
 }
 
 // ==========================================
@@ -177,7 +310,9 @@ export async function deleteFilament(id: string): Promise<void> {
 // ==========================================
 
 export async function getPrinters(): Promise<Printer[]> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
@@ -185,102 +320,89 @@ export async function getPrinters(): Promise<Printer[]> {
         .from('printers')
         .select('*')
         .order('created_at', { ascending: false });
+      scope.assertCurrent();
 
-      if (!error && data) {
-        localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify(data));
-        return data as Printer[];
-      }
-      console.warn('Ошибка получения принтеров из Supabase, используем кэш:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error) throwDatabaseError('загрузка принтеров', error);
+      const printers = (data || []) as Printer[];
+      writeLocalJson(STORAGE_KEYS.PRINTERS, printers);
+      return printers;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.PRINTERS);
-    if (local) {
-      return JSON.parse(local);
-    }
-    localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify(DEFAULT_PRINTERS));
-    return DEFAULT_PRINTERS;
-  }
-  return [];
+  return readLocalJson<Printer[]>(STORAGE_KEYS.PRINTERS, DEFAULT_PRINTERS);
 }
 
 export async function savePrinter(printer: Omit<Printer, 'id'> & { id?: string }): Promise<Printer> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
   const id = printer.id || crypto.randomUUID();
   const newPrinter = { ...printer, id };
 
   if (client) {
     try {
-      const { data, error } = await (client as any)
+      let { data, error } = await (client as any)
         .from('printers')
         .upsert(newPrinter)
         .select()
         .single();
+      scope.assertCurrent();
 
-      if (!error && data) {
-        // Обновляем локальный кэш без повторного запроса к БД
-        const local = localStorage.getItem(STORAGE_KEYS.PRINTERS);
-        const cached: Printer[] = local ? JSON.parse(local) : [];
-        const updated = cached.map(p => p.id === id ? (data as Printer) : p);
-        if (!cached.some(p => p.id === id)) updated.unshift(data as Printer);
-        localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify(updated));
-        return data as Printer;
+      if (error && (error.code === 'PGRST204' || String(error.message || '').includes('model_3d'))) {
+        const { model_3d: _, ...fallbackPayload } = newPrinter;
+        const retry = await (client as any)
+          .from('printers')
+          .upsert(fallbackPayload)
+          .select()
+          .single();
+        scope.assertCurrent();
+        if (!retry.error && retry.data) {
+          data = { ...retry.data, model_3d: newPrinter.model_3d };
+          error = null;
+        }
       }
-      console.warn('Ошибка сохранения принтера в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+
+      if (error || !data) throwDatabaseError('сохранение принтера', error);
+      const saved = { ...data, model_3d: newPrinter.model_3d || (data as Printer).model_3d || 'a1' } as Printer;
+      upsertLocalItem(STORAGE_KEYS.PRINTERS, saved);
+      removeSyncOperation('printers', saved.id);
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.PRINTERS);
-    const printers: Printer[] = local ? JSON.parse(local) : [];
-    const index = printers.findIndex(p => p.id === id);
-
-    if (index >= 0) {
-      printers[index] = newPrinter as Printer;
-    } else {
-      printers.unshift(newPrinter as Printer);
-    }
-
-    localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify(printers));
-  }
-
-  return newPrinter as Printer;
+  const saved = newPrinter as Printer;
+  upsertLocalItem(STORAGE_KEYS.PRINTERS, saved);
+  enqueueSyncOperation({ entity: 'printers', action: 'upsert', id, payload: saved as unknown as Record<string, unknown> });
+  return saved;
 }
 
 export async function deletePrinter(id: string): Promise<void> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
       const { error } = await (client as any).from('printers').delete().eq('id', id);
-      if (!error) {
-        const local = localStorage.getItem(STORAGE_KEYS.PRINTERS);
-        if (local) {
-          const printers: Printer[] = JSON.parse(local);
-          const filtered = printers.filter(p => p.id !== id);
-          localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify(filtered));
-        }
-        return;
-      }
-      console.warn('Ошибка удаления принтера из Supabase, удаляем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      scope.assertCurrent();
+      if (error) throwDatabaseError('удаление принтера', error);
+      deleteLocalItem<Printer>(STORAGE_KEYS.PRINTERS, id);
+      removeSyncOperation('printers', id);
+      return;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.PRINTERS);
-    if (local) {
-      const printers: Printer[] = JSON.parse(local);
-      const filtered = printers.filter(p => p.id !== id);
-      localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify(filtered));
-    }
-  }
+  deleteLocalItem<Printer>(STORAGE_KEYS.PRINTERS, id);
+  if (isUuid(id)) enqueueSyncOperation({ entity: 'printers', action: 'delete', id });
 }
 
 // ==========================================
@@ -288,103 +410,93 @@ export async function deletePrinter(id: string): Promise<void> {
 // ==========================================
 
 export async function getSettings(): Promise<Settings> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
       const { data, error } = await (client as any)
         .from('settings')
         .select('*')
-        .limit(1);
+        .maybeSingle();
+      scope.assertCurrent();
 
-      if (!error && data && data.length > 0) {
+      if (error) throwDatabaseError('загрузка настроек', error);
+      if (data) {
         const fullSettings: Settings = {
           ...DEFAULT_SETTINGS,
-          ...data[0],
+          ...mergeDiscountSetting(data, readLocalJson<Settings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS),
+            readLocalJson<SyncOperation[]>(STORAGE_KEYS.SYNC_QUEUE, []).some(row => row.entity === 'settings' && row.action === 'upsert' && row.id === 'current')),
           material_multipliers: {
             ...DEFAULT_SETTINGS.material_multipliers,
-            ...(data[0].material_multipliers || {}),
+            ...(data.material_multipliers || {}),
           },
         };
-        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(fullSettings));
+        writeLocalJson(STORAGE_KEYS.SETTINGS, fullSettings);
         return fullSettings;
       }
-      
-      // Если таблицы настроек нет или она пуста в Supabase
-      if (!error && (!data || data.length === 0)) {
-        // Создаем дефолтные настройки
-        const created = await saveSettings(DEFAULT_SETTINGS);
-        return created;
-      }
-      console.warn('Ошибка получения настроек из Supabase, используем кэш:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+
+      return saveSettings(DEFAULT_SETTINGS);
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-    if (local) {
-      try {
-        const parsed = JSON.parse(local);
-        return {
-          ...DEFAULT_SETTINGS,
-          ...parsed,
-          material_multipliers: {
-            ...DEFAULT_SETTINGS.material_multipliers,
-            ...(parsed.material_multipliers || {}),
-          },
-        };
-      } catch {
-        // Игнорируем
-      }
-    }
-    // Если в LocalStorage тоже пусто, сохраняем дефолт
-    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_SETTINGS));
-    return DEFAULT_SETTINGS;
-  }
-  return DEFAULT_SETTINGS;
+  const cached = readLocalJson<Settings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
+  return {
+    ...DEFAULT_SETTINGS,
+    ...cached,
+    material_multipliers: {
+      ...DEFAULT_SETTINGS.material_multipliers,
+      ...(cached.material_multipliers || {}),
+    },
+  };
 }
 
 export async function saveSettings(settings: Settings): Promise<Settings> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
-      // Ищем ID настроек в LocalStorage, чтобы обновить ту же строку
-      const local = localStorage.getItem(STORAGE_KEYS.SETTINGS);
-      let id = settings.id;
-      if (!id && local) {
-        try {
-          id = JSON.parse(local).id;
-        } catch {
-          // Игнорируем
-        }
+      const { data: authData, error: authError } = await client.auth.getUser();
+      scope.assertCurrent();
+      if (authError || !authData.user) throwDatabaseError('проверка пользователя настроек', authError);
+      const settingsToSave = {
+        ...settings,
+        user_id: authData.user.id,
+        updated_at: new Date().toISOString(),
+      };
+      delete settingsToSave.discount_local_only;
+
+      let saved: Settings;
+      try {
+        saved = await writeSettingsWithDiscountFallback(settingsToSave, async row =>
+          (client as any).from('settings').upsert(row, { onConflict: 'user_id' }).select().single());
+        scope.assertCurrent();
+      } catch (error) {
+        scope.assertCurrent();
+        throwDatabaseError('сохранение настроек', error);
       }
-
-      const settingsToSave = { ...settings, updated_at: new Date().toISOString() };
-      if (id) settingsToSave.id = id;
-
-      const { data, error } = await (client as any)
-        .from('settings')
-        .upsert(settingsToSave)
-        .select()
-        .single();
-
-      if (!error && data) {
-        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(data));
-        return data as Settings;
-      }
-      console.warn('Ошибка сохранения настроек в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      writeLocalJson(STORAGE_KEYS.SETTINGS, saved);
+      if (saved.discount_local_only) enqueueSyncOperation({ entity: 'settings', action: 'upsert', id: 'current', payload: settingsToSave });
+      else removeSyncOperation('settings', 'current');
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
-  }
-  return settings;
+  const localSettings = { ...settings, discount_local_only: true };
+  writeLocalJson(STORAGE_KEYS.SETTINGS, localSettings);
+  const pendingSettings = { ...settings };
+  delete pendingSettings.discount_local_only;
+  enqueueSyncOperation({ entity: 'settings', action: 'upsert', id: 'current', payload: pendingSettings as unknown as Record<string, unknown> });
+  return localSettings;
 }
 
 // ==========================================
@@ -392,139 +504,178 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
 // ==========================================
 
 export async function getSavedCalculations(): Promise<SavedCalculation[]> {
-  const client = getSupabaseClient();
-  
+  const scope = captureStorageScope();
+  const inventory = inventoryOrderRepository();
+  if (inventory?.inspect().state.legacyProducts !== undefined) {
+    const state = inventory.inspect().state;
+    return projectInventoryProducts(state, []);
+  }
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+
   if (client) {
     try {
       const { data, error } = await (client as any)
         .from('saved_calculations')
         .select('*')
         .order('created_at', { ascending: false });
+      scope.assertCurrent();
 
-      if (!error && data) {
-        const safeData = (data as SavedCalculation[]).map(({ stl_file_data, ...rest }) => rest);
-        try {
-          localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeData));
-        } catch (e) {
-          console.warn('localStorage setItem limit warning:', e);
+      if (error) throwDatabaseError('загрузка расчётов', error);
+      const rawCloudCalculations = ((data || []) as SavedCalculation[]).filter(row => !row.catalog_archived);
+      const localCached = readLocalJson<SavedCalculation[]>(STORAGE_KEYS.SAVED_CALCULATIONS, []);
+      const localMap = new Map(localCached.map(c => [c.id, c]));
+      const calculations = rawCloudCalculations.map(cloudItem => {
+        const localItem = localMap.get(cloudItem.id);
+        if (localItem?.assembly_electronics?.length && (!cloudItem.assembly_electronics || cloudItem.assembly_electronics.length === 0)) {
+          return { ...cloudItem, assembly_electronics: localItem.assembly_electronics };
         }
-        return data as SavedCalculation[];
+        return cloudItem;
+      });
+      writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, calculations.map(withoutStlPayload));
+      return calculations;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) {
+        console.warn('Не удалось загрузить расчёты из Supabase, используется локальный кэш:', error);
       }
-      console.warn('Ошибка получения расчетов из Supabase, используем кэш:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.SAVED_CALCULATIONS);
-    if (local) {
-      try {
-        return JSON.parse(local);
-      } catch (e) {
-        console.error('Ошибка чтения localStorage:', e);
-      }
-    }
-    localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(DEFAULT_SAVED_CALCULATIONS));
-    return DEFAULT_SAVED_CALCULATIONS;
-  }
-  return [];
+  return readLocalJson<SavedCalculation[]>(STORAGE_KEYS.SAVED_CALCULATIONS, DEFAULT_SAVED_CALCULATIONS).filter(row => !row.catalog_archived);
 }
 
 export async function addSavedCalculation(
   calc: Omit<SavedCalculation, 'id' | 'created_at'>
 ): Promise<SavedCalculation> {
-  const client = getSupabaseClient();
-  const id = typeof crypto !== 'undefined' ? crypto.randomUUID() : Math.random().toString(36).substring(2, 9);
+  const scope = captureStorageScope();
+  const id = crypto.randomUUID();
   const newCalc: SavedCalculation = {
     ...calc,
     id,
     created_at: new Date().toISOString(),
   };
+  const ownerId = getStorageScope() === 'anonymous' ? undefined : getStorageScope();
+  const inventoryResult = await executeInventoryOrder({ kind: 'saveCatalogProduct', id: crypto.randomUUID(),
+    occurredAt: newCalc.created_at!, product: { ...newCalc, user_id: ownerId }, expectedRevision: 0, isNew: true });
+  scope.assertCurrent();
+  if (inventoryResult) return inventoryResult.state.legacyProducts!.find(item => item.id === id)!;
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
-      const { data, error } = await (client as any)
+      let data: any = null;
+      let error: any = null;
+
+      const res = await (client as any)
         .from('saved_calculations')
         .insert(newCalc)
         .select()
         .single();
+      scope.assertCurrent();
+      data = res.data;
+      error = res.error;
 
-      if (!error && data) {
-        const localList = await getSavedCalculations();
-        const updatedList = [data as SavedCalculation, ...localList.filter(item => item.id !== data.id)];
-        const safeList = updatedList.map(({ stl_file_data, ...rest }) => rest);
-        try {
-          localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeList));
-        } catch (e) {
-          console.warn('localStorage warning:', e);
+      if (error && isMissingColumnError(error, 'assembly_electronics')) {
+        console.warn('Колонка assembly_electronics отсутствует в Supabase, сохраняем без неё в облако с fallback в локальный кэш.');
+        const { assembly_electronics, ...calcWithoutElectronics } = newCalc;
+        const retryRes = await (client as any)
+          .from('saved_calculations')
+          .insert(calcWithoutElectronics)
+          .select()
+          .single();
+        scope.assertCurrent();
+        if (!retryRes.error && retryRes.data) {
+          data = { ...retryRes.data, assembly_electronics: newCalc.assembly_electronics };
+          error = null;
         }
-        return data as SavedCalculation;
       }
-      console.warn('Ошибка сохранения расчета в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+
+      if (error || !data) throwDatabaseError('сохранение расчёта', error);
+      const saved = { ...((data || newCalc) as SavedCalculation), ...(newCalc.assembly_electronics ? { assembly_electronics: newCalc.assembly_electronics } : {}) };
+      upsertLocalItem(STORAGE_KEYS.SAVED_CALCULATIONS, withoutStlPayload(saved));
+      removeSyncOperation('saved_calculations', saved.id);
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const localList = await getSavedCalculations();
-    const updatedList = [newCalc, ...localList];
-    const safeList = updatedList.map(({ stl_file_data, ...rest }) => rest);
-    try {
-      localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeList));
-    } catch (e) {
-      console.warn('localStorage warning:', e);
-    }
-  }
+  const safe = withoutStlPayload(newCalc);
+  upsertLocalItem(STORAGE_KEYS.SAVED_CALCULATIONS, safe);
+  enqueueSyncOperation({ entity: 'saved_calculations', action: 'upsert', id, payload: safe as unknown as Record<string, unknown> });
   return newCalc;
 }
 
 export async function updateSavedCalculation(
   calc: SavedCalculation
 ): Promise<SavedCalculation> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const ownerId = getStorageScope() === 'anonymous' ? undefined : getStorageScope();
+  const inventoryResult = await executeInventoryOrder({ kind: 'saveCatalogProduct', id: crypto.randomUUID(),
+    occurredAt: new Date().toISOString(), product: { ...calc, user_id: calc.user_id ?? ownerId },
+    expectedRevision: calc.catalog_revision ?? 0, isNew: false });
+  scope.assertCurrent();
+  if (inventoryResult) return inventoryResult.state.legacyProducts!.find(item => item.id === calc.id)!;
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
-      const { data, error } = await (client as any)
+      let data: any = null;
+      let error: any = null;
+
+      const res = await (client as any)
         .from('saved_calculations')
         .upsert(calc)
         .select()
         .single();
+      scope.assertCurrent();
+      data = res.data;
+      error = res.error;
 
-      if (!error && data) {
-        const localList = await getSavedCalculations();
-        const updatedList = localList.map(item => item.id === calc.id ? (data as SavedCalculation) : item);
-        const safeList = updatedList.map(({ stl_file_data, ...rest }) => rest);
-        try {
-          localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeList));
-        } catch (e) {
-          console.warn('localStorage warning:', e);
+      if (error && isMissingColumnError(error, 'assembly_electronics')) {
+        console.warn('Колонка assembly_electronics отсутствует в Supabase, обновляем без неё в облаке с fallback в локальный кэш.');
+        const { assembly_electronics, ...calcWithoutElectronics } = calc;
+        const retryRes = await (client as any)
+          .from('saved_calculations')
+          .upsert(calcWithoutElectronics)
+          .select()
+          .single();
+        scope.assertCurrent();
+        if (!retryRes.error && retryRes.data) {
+          data = { ...retryRes.data, assembly_electronics: calc.assembly_electronics };
+          error = null;
         }
-        return data as SavedCalculation;
       }
-      console.warn('Ошибка обновления расчета в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+
+      if (error || !data) throwDatabaseError('обновление расчёта', error);
+      const saved = { ...((data || calc) as SavedCalculation), ...(calc.assembly_electronics ? { assembly_electronics: calc.assembly_electronics } : {}) };
+      upsertLocalItem(STORAGE_KEYS.SAVED_CALCULATIONS, withoutStlPayload(saved));
+      removeSyncOperation('saved_calculations', saved.id);
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const localList = await getSavedCalculations();
-    const updatedList = localList.map(item => item.id === calc.id ? calc : item);
-    const safeList = updatedList.map(({ stl_file_data, ...rest }) => rest);
-    try {
-      localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeList));
-    } catch (e) {
-      console.warn('localStorage warning:', e);
-    }
-  }
+  const safe = withoutStlPayload(calc);
+  upsertLocalItem(STORAGE_KEYS.SAVED_CALCULATIONS, safe);
+  enqueueSyncOperation({ entity: 'saved_calculations', action: 'upsert', id: calc.id, payload: safe as unknown as Record<string, unknown> });
   return calc;
 }
 
 export async function deleteSavedCalculation(id: string): Promise<boolean> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const inventoryResult = await executeInventoryOrder({ kind: 'archiveCatalogProducts', id: crypto.randomUUID(),
+    occurredAt: new Date().toISOString(), productIds: [id] });
+  scope.assertCurrent();
+  if (inventoryResult) return true;
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
@@ -532,97 +683,69 @@ export async function deleteSavedCalculation(id: string): Promise<boolean> {
         .from('saved_calculations')
         .delete()
         .eq('id', id);
+      scope.assertCurrent();
 
-      if (!error) {
-        const localList = await getSavedCalculations();
-        const filtered = localList.filter((item) => item.id !== id);
-        const safeList = filtered.map(({ stl_file_data, ...rest }) => rest);
-        try {
-          localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeList));
-        } catch (e) {
-          console.warn('localStorage warning:', e);
-        }
-        return true;
-      }
-      console.warn('Ошибка удаления расчета из Supabase, удаляем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error) throwDatabaseError('удаление расчёта', error);
+      deleteLocalItem<SavedCalculation>(STORAGE_KEYS.SAVED_CALCULATIONS, id);
+      removeSyncOperation('saved_calculations', id);
+      return true;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const localList = await getSavedCalculations();
-    const filtered = localList.filter((item) => item.id !== id);
-    const safeList = filtered.map(({ stl_file_data, ...rest }) => rest);
-    try {
-      localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeList));
-    } catch (e) {
-      console.warn('localStorage warning:', e);
-    }
-    return true;
-  }
-  return false;
+  deleteLocalItem<SavedCalculation>(STORAGE_KEYS.SAVED_CALCULATIONS, id);
+  if (isUuid(id)) enqueueSyncOperation({ entity: 'saved_calculations', action: 'delete', id });
+  return true;
 }
 
 export async function clearAllSavedCalculations(): Promise<boolean> {
-  const client = getSupabaseClient();
-
-  if (client) {
-    try {
-      const { error } = await (client as any)
-        .from('saved_calculations')
-        .delete()
-        .neq('id', '00000000-0000-0000-0000-000000000000');
-
-      if (!error) {
-        localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify([]));
-        return true;
-      }
-      console.warn('Ошибка очистки расчетов в Supabase, очищаем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
-    }
-  }
-
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify([]));
-    return true;
-  }
-  return false;
+  await restoreAllSavedCalculations([]);
+  return true;
 }
 
 /**
  * Атомарно восстанавливает весь список сохранённых расчётов (для Undo).
  * Заменяет clearAll + addOne-by-one на единую операцию.
  */
-export async function restoreAllSavedCalculations(calculations: SavedCalculation[]): Promise<void> {
-  const client = getSupabaseClient();
-
-  // Обновляем localStorage атомарно
-  const safeList = calculations.map(({ stl_file_data, ...rest }) => rest);
-  try {
-    localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeList));
-  } catch (e) {
-    console.warn('localStorage warning:', e);
-  }
+export async function restoreAllSavedCalculations(calculations: SavedCalculation[], options: CatalogRestoreOptions = {}): Promise<void> {
+  const scope = captureStorageScope();
+  const inventoryResult = await executeInventoryOrder({ kind: 'restoreCatalog', id: crypto.randomUUID(),
+    occurredAt: new Date().toISOString(), products: calculations, ...options });
+  scope.assertCurrent();
+  if (inventoryResult) return;
+  assertLegacyMaintenanceSafe();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  const safeList = calculations.map(withoutStlPayload);
 
   if (client) {
     try {
-      // Удаляем всё и вставляем заново одной операцией
-      await (client as any)
-        .from('saved_calculations')
-        .delete()
-        .neq('id', '00000000-0000-0000-0000-000000000000');
-      
-      if (calculations.length > 0) {
-        await (client as any)
-          .from('saved_calculations')
-          .insert(calculations);
-      }
-    } catch (e) {
-      console.error('Ошибка восстановления расчётов в Supabase:', e);
+      const { error } = await client.rpc('restore_saved_calculations_snapshot', { p_items: calculations });
+      scope.assertCurrent();
+      if (error) throwDatabaseError('восстановление снимка расчётов', error);
+      writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, safeList);
+      removeAllSyncOperations('saved_calculations');
+      return;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
+
+  const current = readLocalJson<SavedCalculation[]>(STORAGE_KEYS.SAVED_CALCULATIONS, []);
+  const nextIds = new Set(safeList.map(item => item.id));
+  current.filter(item => !nextIds.has(item.id)).forEach(item => {
+    if (isUuid(item.id)) enqueueSyncOperation({ entity: 'saved_calculations', action: 'delete', id: item.id });
+  });
+  safeList.forEach(item => enqueueSyncOperation({
+    entity: 'saved_calculations',
+    action: 'upsert',
+    id: item.id,
+    payload: item as unknown as Record<string, unknown>,
+  }));
+  writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, safeList);
 }
 
 // ==========================================
@@ -630,45 +753,38 @@ export async function restoreAllSavedCalculations(calculations: SavedCalculation
 // ==========================================
 
 export async function getCollections(): Promise<ProductCollection[]> {
-  const client = getSupabaseClient();
-  
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+
   if (client) {
     try {
       const { data, error } = await (client as any)
         .from('collections')
         .select('*')
         .order('created_at', { ascending: false });
+      scope.assertCurrent();
 
-      if (!error && data) {
-        localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(data));
-        return data as ProductCollection[];
-      }
-      console.warn('Ошибка получения коллекций из Supabase, используем кэш:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error) throwDatabaseError('загрузка коллекций', error);
+      const collections = (data || []) as ProductCollection[];
+      writeLocalJson(STORAGE_KEYS.COLLECTIONS, collections);
+      return collections;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.COLLECTIONS);
-    if (local) {
-      try {
-        return JSON.parse(local);
-      } catch (e) {
-        console.error('Ошибка чтения localStorage:', e);
-      }
-    }
-    localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(DEFAULT_COLLECTIONS));
-    return DEFAULT_COLLECTIONS;
-  }
-  return [];
+  return readLocalJson<ProductCollection[]>(STORAGE_KEYS.COLLECTIONS, DEFAULT_COLLECTIONS);
 }
 
 export async function saveCollection(
   col: Omit<ProductCollection, 'id' | 'created_at'> & { id?: string }
 ): Promise<ProductCollection> {
-  const client = getSupabaseClient();
-  const id = col.id || (typeof crypto !== 'undefined' ? crypto.randomUUID() : Math.random().toString(36).substring(2, 9));
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  const id = col.id || crypto.randomUUID();
   const newCol: ProductCollection = {
     ...col,
     id,
@@ -682,35 +798,28 @@ export async function saveCollection(
         .upsert(newCol)
         .select()
         .single();
+      scope.assertCurrent();
 
-      if (!error && data) {
-        const localList = await getCollections();
-        const updatedList = [data as ProductCollection, ...localList.filter(item => item.id !== data.id)];
-        localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(updatedList));
-        return data as ProductCollection;
-      }
-      console.warn('Ошибка сохранения коллекции в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error || !data) throwDatabaseError('сохранение коллекции', error);
+      const saved = data as ProductCollection;
+      upsertLocalItem(STORAGE_KEYS.COLLECTIONS, saved);
+      removeSyncOperation('collections', saved.id);
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.COLLECTIONS);
-    const list: ProductCollection[] = local ? JSON.parse(local) : DEFAULT_COLLECTIONS;
-    const index = list.findIndex(c => c.id === id);
-    if (index >= 0) {
-      list[index] = newCol;
-    } else {
-      list.unshift(newCol);
-    }
-    localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(list));
-  }
+  upsertLocalItem(STORAGE_KEYS.COLLECTIONS, newCol);
+  enqueueSyncOperation({ entity: 'collections', action: 'upsert', id, payload: newCol as unknown as Record<string, unknown> });
   return newCol;
 }
 
 export async function updateCollection(col: ProductCollection): Promise<ProductCollection> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
@@ -719,40 +828,36 @@ export async function updateCollection(col: ProductCollection): Promise<ProductC
         .upsert(col)
         .select()
         .single();
+      scope.assertCurrent();
 
-      if (!error && data) {
-        const localList = await getCollections();
-        const updatedList = localList.map(item => item.id === col.id ? (data as ProductCollection) : item);
-        localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(updatedList));
-        return data as ProductCollection;
-      }
-      console.warn('Ошибка обновления коллекции в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error || !data) throwDatabaseError('обновление коллекции', error);
+      const saved = data as ProductCollection;
+      upsertLocalItem(STORAGE_KEYS.COLLECTIONS, saved);
+      removeSyncOperation('collections', saved.id);
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.COLLECTIONS);
-    const list: ProductCollection[] = local ? JSON.parse(local) : DEFAULT_COLLECTIONS;
-    const updatedList = list.map(item => item.id === col.id ? col : item);
-    localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(updatedList));
-  }
+  upsertLocalItem(STORAGE_KEYS.COLLECTIONS, col);
+  enqueueSyncOperation({ entity: 'collections', action: 'upsert', id: col.id, payload: col as unknown as Record<string, unknown> });
   return col;
 }
 
 export async function deleteCollection(id: string, deleteContainedProducts = false): Promise<boolean> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
-  if (deleteContainedProducts) {
-    const calculations = await getSavedCalculations();
-    const filteredCalcs = calculations.filter(c => c.collection_id !== id);
-    await restoreAllSavedCalculations(filteredCalcs);
-  } else {
-    const calculations = await getSavedCalculations();
-    const updatedCalcs = calculations.map(c => c.collection_id === id ? { ...c, collection_id: undefined, collection_name: undefined } : c);
-    await restoreAllSavedCalculations(updatedCalcs);
-  }
+  const contained = (await getSavedCalculations()).filter(row => row.collection_id === id);
+  scope.assertCurrent();
+  if (contained.length) await restoreAllSavedCalculations(deleteContainedProducts ? [] : contained.map(row => ({
+    ...row, collection_id: undefined, collection_name: undefined,
+  })), { productIds: contained.map(row => row.id),
+    expectedRevisions: Object.fromEntries(contained.map(row => [row.id, row.catalog_revision ?? 0])) });
+  scope.assertCurrent();
 
   if (client) {
     try {
@@ -760,100 +865,113 @@ export async function deleteCollection(id: string, deleteContainedProducts = fal
         .from('collections')
         .delete()
         .eq('id', id);
+      scope.assertCurrent();
 
-      if (!error) {
-        const local = localStorage.getItem(STORAGE_KEYS.COLLECTIONS);
-        if (local) {
-          const list: ProductCollection[] = JSON.parse(local);
-          const filtered = list.filter(item => item.id !== id);
-          localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(filtered));
-        }
-        return true;
-      }
-      console.warn('Ошибка удаления коллекции из Supabase, удаляем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error) throwDatabaseError('удаление коллекции', error);
+      deleteLocalItem<ProductCollection>(STORAGE_KEYS.COLLECTIONS, id);
+      removeSyncOperation('collections', id);
+      return true;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.COLLECTIONS);
-    if (local) {
-      const list: ProductCollection[] = JSON.parse(local);
-      const filtered = list.filter(item => item.id !== id);
-      localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(filtered));
-    }
-    return true;
-  }
-  return false;
+  deleteLocalItem<ProductCollection>(STORAGE_KEYS.COLLECTIONS, id);
+  if (isUuid(id)) enqueueSyncOperation({ entity: 'collections', action: 'delete', id });
+  return true;
 }
 
 export async function clearAllCollections(): Promise<boolean> {
-  const client = getSupabaseClient();
-
-  if (client) {
-    try {
-      const { error } = await (client as any)
-        .from('collections')
-        .delete()
-        .neq('id', '00000000-0000-0000-0000-000000000000');
-
-      if (!error) {
-        localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify([]));
-        return true;
-      }
-      console.warn('Ошибка очистки коллекций в Supabase:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
-    }
-  }
-
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify([]));
-    return true;
-  }
-  return false;
+  await restoreAllCollections([]);
+  return true;
 }
 
 export async function restoreAllCollections(collections: ProductCollection[]): Promise<void> {
-  localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(collections));
-
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
   if (client) {
     try {
-      await (client as any)
-        .from('collections')
-        .delete()
-        .neq('id', '00000000-0000-0000-0000-000000000000');
-      
-      if (collections.length > 0) {
-        await (client as any)
-          .from('collections')
-          .insert(collections);
-      }
-    } catch (e) {
-      console.error('Ошибка восстановления коллекций в Supabase:', e);
+      const { error } = await client.rpc('restore_collections_snapshot', { p_items: collections });
+      scope.assertCurrent();
+      if (error) throwDatabaseError('восстановление снимка коллекций', error);
+      writeLocalJson(STORAGE_KEYS.COLLECTIONS, collections);
+      removeAllSyncOperations('collections');
+      return;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
+
+  const current = readLocalJson<ProductCollection[]>(STORAGE_KEYS.COLLECTIONS, []);
+  const nextIds = new Set(collections.map(item => item.id));
+  current.filter(item => !nextIds.has(item.id)).forEach(item => {
+    if (isUuid(item.id)) enqueueSyncOperation({ entity: 'collections', action: 'delete', id: item.id });
+  });
+  collections.forEach(item => enqueueSyncOperation({
+    entity: 'collections', action: 'upsert', id: item.id, payload: item as unknown as Record<string, unknown>,
+  }));
+  writeLocalJson(STORAGE_KEYS.COLLECTIONS, collections);
 }
 
-/**
- * Атомарно восстанавливает весь список заказов (для Undo).
- * Вместо N последовательных saveOrder вызовов — один batch upsert.
- */
-export async function restoreAllOrders(orders: Order[]): Promise<void> {
-  // Обновляем localStorage атомарно
-  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+export interface OrderRestoreOptions {
+  orderIds: string[];
+  expectedRevisions: Record<string, number>;
+  activeItemIds?: Record<string, string[]>;
+}
 
-  const client = getSupabaseClient();
-  if (client && orders.length > 0) {
-    try {
-      await (client as any)
-        .from('orders')
-        .upsert(orders);
-    } catch (e) {
-      console.error('Ошибка восстановления заказов в Supabase:', e);
+/** Targeted metadata Undo preserves current allocations, production and unrelated orders. */
+export async function restoreAllOrders(orders: Order[], options?: OrderRestoreOptions): Promise<void> {
+  const scope = captureStorageScope();
+  if (options) {
+    const view = await executeInventoryOrder({ kind: 'restoreBusinessOrders', id: crypto.randomUUID(),
+      occurredAt: new Date().toISOString(), orders: orders.map(({ items: _items, ...order }) => order), ...options });
+    scope.assertCurrent();
+    if (view) return;
+    throw new Error('Для безопасной отмены загрузите актуальный складской учёт. Изменения сохранены.');
+  }
+  const repository = inventoryOrderRepository();
+  if (repository) {
+    const state = repository.inspect().state;
+    if (state.orderItems.some(item => item.cost_provenance !== 'legacy' || item.archived)
+      || state.legacyOrders?.some(order => order.order_revision !== undefined || order.order_archived)) {
+      throw new Error('Отмена требует списка изменённых заказов и их актуальных ревизий. История производства сохранена.');
     }
+  }
+  const inventoryResult = await executeInventoryOrder({ kind: 'restoreLegacyOrders', id: crypto.randomUUID(),
+    occurredAt: new Date().toISOString(), orders });
+  scope.assertCurrent();
+  if (inventoryResult) return;
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  if (client) {
+    try {
+      const { error } = await client.rpc('restore_orders_snapshot', { p_orders: orders });
+      scope.assertCurrent();
+      if (error) throwDatabaseError('восстановление снимка заказов', error);
+      writeLocalJson(STORAGE_KEYS.ORDERS, orders);
+      removeAllSyncOperations('orders');
+      return;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
+    }
+  }
+
+  const currentOrders = readLocalJson<Order[]>(STORAGE_KEYS.ORDERS, []);
+  restoreLocalInventorySnapshot(currentOrders, orders);
+  writeLocalJson(STORAGE_KEYS.ORDERS, orders);
+
+  const snapshotIds = new Set(orders.map(order => order.id));
+  for (const current of currentOrders) {
+    if (!snapshotIds.has(current.id)) {
+      enqueueSyncOperation({ entity: 'orders', action: 'delete', id: current.id });
+    }
+  }
+  for (const order of orders) {
+    enqueueSyncOperation({ entity: 'orders', action: 'upsert', id: order.id, payload: order as unknown as Record<string, unknown> });
   }
 }
 
@@ -861,126 +979,230 @@ export async function restoreAllOrders(orders: Order[]): Promise<void> {
 // ORDERS API
 // ==========================================
 
+function inventoryOrderRepository() {
+  if (typeof window === 'undefined') return null;
+  const ownerId = getStorageScope();
+  const loaded = loadFoundationState(window.localStorage, ownerId);
+  if (loaded.status !== 'ready') throw new Error('Складской кэш недоступен; изменение заказов отменено.');
+  if (loaded.state.legacyOrders === undefined) return null;
+  return createInventoryRepository({ ownerId, storage: window.localStorage, lock: inventoryBrowserLock,
+    transport: isUuid(ownerId) ? createInventoryTransport(ownerId, drainLegacySyncQueue) : undefined });
+}
+
+async function executeInventoryOrder(command: BusinessCommand) {
+  const scope = captureStorageScope();
+  let repository = inventoryOrderRepository();
+  if (!repository && (isCatalogCommand(command) || isBusinessOrderCommand(command)) && typeof window !== 'undefined' && getStorageScope() !== 'anonymous') {
+    const ownerId = getStorageScope();
+    repository = createInventoryRepository({ ownerId, storage: window.localStorage, lock: inventoryBrowserLock,
+      transport: isUuid(ownerId) ? createInventoryTransport(ownerId, drainLegacySyncQueue) : undefined });
+    const view = await repository.load(readLocalJson<Filament[]>(STORAGE_KEYS.FILAMENTS, []),
+      readLocalJson<SavedCalculation[]>(STORAGE_KEYS.SAVED_CALCULATIONS, []), readLocalJson<Order[]>(STORAGE_KEYS.ORDERS, []));
+    scope.assertCurrent();
+    window.dispatchEvent(new CustomEvent('business_inventory_updated', { detail: view }));
+  }
+  if (!repository) return null;
+  const view = await repository.execute(command);
+  scope.assertCurrent();
+  window.dispatchEvent(new CustomEvent('business_inventory_updated', { detail: view }));
+  if (isCatalogCommand(command) && view.syncError?.includes('BUSINESS_CATALOG_REVISION_CONFLICT')) {
+    throw new Error(view.syncError);
+  }
+  if (isBusinessOrderCommand(command) && view.syncError?.includes('BUSINESS_ORDER_REVISION_CONFLICT')) {
+    throw new Error(view.syncError);
+  }
+  return view;
+}
+
 export async function getOrders(): Promise<Order[]> {
-  const client = getSupabaseClient();
-  
+  const scope = captureStorageScope();
+  const inventory = inventoryOrderRepository();
+  if (inventory) return projectInventoryOrders(inventory.inspect().state, []);
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+
   if (client) {
     try {
       const { data, error } = await (client as any)
         .from('orders')
         .select('*')
         .order('created_at', { ascending: false });
+      scope.assertCurrent();
 
-      if (!error && data) {
-        // Пустой массив — валидный ответ (нет заказов)
-        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(data));
-        return data as Order[];
-      }
-      console.warn('Ошибка получения заказов из Supabase, используем кэш:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      if (error) throwDatabaseError('загрузка заказов', error);
+      const orders = (data || []) as Order[];
+      writeLocalJson(STORAGE_KEYS.ORDERS, orders);
+      return orders.filter(order => !order.order_archived);
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.ORDERS);
-    if (local) {
-      return JSON.parse(local);
+  return readLocalJson<Order[]>(STORAGE_KEYS.ORDERS, DEFAULT_ORDERS).filter(order => !order.order_archived);
+}
+
+function restoreLocalInventorySnapshot(currentOrders: Order[], nextOrders: Order[]): void {
+  const calculations = readLocalJson<SavedCalculation[]>(STORAGE_KEYS.SAVED_CALCULATIONS, []);
+  if (calculations.length === 0) return;
+
+  const stockByProduct = new Map(calculations.map(product => [product.id, product.stock_quantity || 0]));
+  for (const order of currentOrders) {
+    if (order.type === 'income' && order.product_id) {
+      stockByProduct.set(order.product_id, (stockByProduct.get(order.product_id) || 0) + Math.max(0, order.quantity || 0));
     }
-    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(DEFAULT_ORDERS));
-    return DEFAULT_ORDERS;
   }
-  return DEFAULT_ORDERS;
+  for (const order of nextOrders) {
+    if (order.type === 'income' && order.product_id) {
+      const available = stockByProduct.get(order.product_id) || 0;
+      const required = Math.max(0, order.quantity || 0);
+      if (available < required) throw new Error(`Недостаточно товара «${order.title}» для восстановления заказа`);
+      stockByProduct.set(order.product_id, available - required);
+    }
+  }
+
+  writeLocalJson(
+    STORAGE_KEYS.SAVED_CALCULATIONS,
+    calculations.map(product => ({ ...product, stock_quantity: stockByProduct.get(product.id) ?? product.stock_quantity }))
+  );
+}
+
+function applyLocalInventoryChange(previous: Order | undefined, next: Order | undefined, enforceAvailability = true): void {
+  const calculations = readLocalJson<SavedCalculation[]>(STORAGE_KEYS.SAVED_CALCULATIONS, []);
+  if (calculations.length === 0) {
+    if (enforceAvailability && next?.type === 'income' && next.product_id) {
+      throw new Error('Связанный товар не найден в локальном каталоге');
+    }
+    return;
+  }
+
+  const updated = calculations.map(product => ({ ...product }));
+  if (previous?.type === 'income' && previous.product_id) {
+    const product = updated.find(item => item.id === previous.product_id);
+    if (product) product.stock_quantity = (product.stock_quantity || 0) + Math.max(0, previous.quantity || 0);
+  }
+  if (next?.type === 'income' && next.product_id) {
+    const product = updated.find(item => item.id === next.product_id);
+    if (!product) {
+      if (enforceAvailability) throw new Error('Связанный товар не найден в локальном каталоге');
+      writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, updated);
+      return;
+    }
+    const required = Math.max(0, next.quantity || 0);
+    const available = product.stock_quantity || 0;
+    product.stock_quantity = Math.max(0, available - required);
+  }
+  writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, updated);
 }
 
 export async function saveOrder(order: Omit<Order, 'id'> & { id?: string }): Promise<Order> {
-  const client = getSupabaseClient();
-  const id = order.id || (typeof crypto !== 'undefined' ? crypto.randomUUID() : Math.random().toString(36).substring(2, 9));
+  const scope = captureStorageScope();
+  const { items: submittedItems, ...head } = order;
+  const ownerId = getStorageScope();
+  const inventoryOrder = { ...head, user_id: head.user_id ?? ownerId, id: order.id || crypto.randomUUID(),
+    created_at: order.created_at || new Date().toISOString() } as Order;
+  const loaded = typeof window === 'undefined' ? null : loadFoundationState(window.localStorage, ownerId);
+  const previous = (loaded?.status === 'ready' ? loaded.state.legacyOrders?.find(row => row.id === inventoryOrder.id) : undefined)
+    ?? readLocalJson<Order[]>(STORAGE_KEYS.ORDERS, []).find(row => row.id === inventoryOrder.id);
+  const occurredAt = new Date().toISOString();
+  let items = submittedItems;
+  if (inventoryOrder.type === 'income' && !items && !previous) {
+    items = backfillLegacyOrderItems([inventoryOrder], [], ownerId);
+    const products = loaded?.status === 'ready' ? loaded.state.legacyProducts
+      ?? readLocalJson<SavedCalculation[]>(STORAGE_KEYS.SAVED_CALCULATIONS, []) : [];
+    const product = products?.find(row => row.id === inventoryOrder.product_id);
+    if (product && loaded?.status === 'ready') {
+      const recipe = createProductionRecipe(product, loaded.state, products ?? [],
+        readLocalJson<Filament[]>(STORAGE_KEYS.FILAMENTS, []), readLocalJson<Printer[]>(STORAGE_KEYS.PRINTERS, []),
+        readLocalJson<Settings | null>(STORAGE_KEYS.SETTINGS, null));
+      items = items.map(item => ({ ...item, snapshot: { ...item.snapshot, recipe } }));
+    }
+  }
+  const normalizedItems = items?.map(item => ({ ...item, user_id: inventoryOrder.user_id!,
+    order_id: inventoryOrder.id, source_order_id: inventoryOrder.id,
+    created_at: item.created_at || occurredAt }));
+  const inventoryResult = await executeInventoryOrder({ kind: 'saveBusinessOrder', id: crypto.randomUUID(),
+    occurredAt, order: inventoryOrder, ...(normalizedItems ? { items: normalizedItems } : {}),
+    expectedRevision: order.order_revision ?? 0, isNew: !previous });
+  scope.assertCurrent();
+  if (inventoryResult) return projectInventoryOrders(inventoryResult.state, []).find(item => item.id === inventoryOrder.id)!;
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  const id = order.id || crypto.randomUUID();
+  const cachedOrders = readLocalJson<Order[]>(STORAGE_KEYS.ORDERS, []);
+  const previousOrder = cachedOrders.find(item => item.id === id);
 
   let order_number = order.order_number;
-  if (!order_number) {
-    const existingOrders = await getOrders();
-    const maxNum = existingOrders.reduce((max, o) => Math.max(max, o.order_number || 0), 1000);
-    order_number = maxNum + 1;
-  }
-
-  const newOrder: Order = { ...order, id, order_number } as Order;
+  const created_at = order.created_at || new Date().toISOString();
 
   if (client) {
     try {
-      const { data, error } = await (client as any)
-        .from('orders')
-        .upsert(newOrder)
-        .select()
-        .single();
-
-      if (!error && data) {
-        // Обновляем локальный кэш без повторного запроса к БД
-        const local = localStorage.getItem(STORAGE_KEYS.ORDERS);
-        const cached: Order[] = local ? JSON.parse(local) : [];
-        const updated = cached.map(o => o.id === id ? (data as Order) : o);
-        if (!cached.some(o => o.id === id)) updated.unshift(data as Order);
-        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updated));
-        return data as Order;
-      }
-      console.warn('Ошибка сохранения заказа в Supabase, сохраняем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      const payload = { ...order, id, created_at };
+      const { data, error } = await client.rpc('save_order_with_inventory', { p_order: payload });
+      scope.assertCurrent();
+      if (error) throwDatabaseError('сохранение заказа', error);
+      const saved = data as unknown as Order;
+      applyLocalInventoryChange(previousOrder, saved, false);
+      const updated = cachedOrders.filter(item => item.id !== id && item.id !== saved.id);
+      updated.unshift(saved);
+      writeLocalJson(STORAGE_KEYS.ORDERS, updated);
+      removeSyncOperation('orders', saved.id);
+      return saved;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.ORDERS);
-    const orders: Order[] = local ? JSON.parse(local) : DEFAULT_ORDERS;
-    const index = orders.findIndex(o => o.id === id);
-
-    if (index >= 0) {
-      orders[index] = newOrder;
-    } else {
-      orders.unshift(newOrder);
-    }
-
-    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+  if (!order_number) {
+    const maxNum = cachedOrders.reduce((max, item) => Math.max(max, item.order_number || 0), 1000);
+    order_number = maxNum + 1;
   }
-
+  const newOrder = { ...order, id, created_at, order_number } as Order;
+  applyLocalInventoryChange(previousOrder, newOrder);
+  const updated = cachedOrders.map(item => item.id === id ? newOrder : item);
+  if (!cachedOrders.some(item => item.id === id)) updated.unshift(newOrder);
+  writeLocalJson(STORAGE_KEYS.ORDERS, updated);
+  enqueueSyncOperation({ entity: 'orders', action: 'upsert', id, payload: newOrder as unknown as Record<string, unknown> });
   return newOrder;
 }
 
 export async function deleteOrder(id: string): Promise<boolean> {
-  const client = getSupabaseClient();
+  return deleteOrders([id]);
+}
 
-  if (client) {
+export async function deleteOrders(ids: string[]): Promise<boolean> {
+  const scope = captureStorageScope();
+  if (ids.length === 0) return true;
+  const inventoryResult = await executeInventoryOrder({ kind: 'archiveBusinessOrders', id: crypto.randomUUID(),
+    occurredAt: new Date().toISOString(), orderIds: ids });
+  scope.assertCurrent();
+  if (inventoryResult) return true;
+  const cloudIds = ids.filter(isUuid);
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  const cached = readLocalJson<Order[]>(STORAGE_KEYS.ORDERS, []);
+  const deletedOrders = cached.filter(order => ids.includes(order.id));
+
+  if (client && cloudIds.length > 0) {
     try {
-      const { error } = await (client as any)
-        .from('orders')
-        .delete()
-        .eq('id', id);
-
-      if (!error) {
-        const local = localStorage.getItem(STORAGE_KEYS.ORDERS);
-        if (local) {
-          const orders: Order[] = JSON.parse(local);
-          const filtered = orders.filter(o => o.id !== id);
-          localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(filtered));
-        }
-        return true;
-      }
-      console.warn('Ошибка удаления заказа из Supabase, удаляем локально:', error);
-    } catch (e) {
-      console.error('Ошибка соединения с Supabase:', e);
+      const { error } = await client.rpc('delete_orders_atomic', { p_ids: cloudIds });
+      scope.assertCurrent();
+      if (error) throwDatabaseError('удаление заказов', error);
+      for (const order of deletedOrders) applyLocalInventoryChange(order, undefined, false);
+      writeLocalJson(STORAGE_KEYS.ORDERS, cached.filter(order => !ids.includes(order.id)));
+      for (const id of ids) removeSyncOperation('orders', id);
+      return true;
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
     }
   }
 
-  if (typeof window !== 'undefined') {
-    const local = localStorage.getItem(STORAGE_KEYS.ORDERS);
-    if (local) {
-      const orders: Order[] = JSON.parse(local);
-      const filtered = orders.filter(o => o.id !== id);
-      localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(filtered));
-    }
-    return true;
-  }
-  return false;
+  for (const order of deletedOrders) applyLocalInventoryChange(order, undefined);
+  writeLocalJson(STORAGE_KEYS.ORDERS, cached.filter(order => !ids.includes(order.id)));
+  for (const id of cloudIds) enqueueSyncOperation({ entity: 'orders', action: 'delete', id });
+  return true;
 }
 
 // ==========================================
@@ -989,85 +1211,173 @@ export async function deleteOrder(id: string): Promise<boolean> {
 
 /**
  * Полностью удаляет все данные из всех таблиц (orders, saved_calculations, settings, filaments, printers)
- * как в Supabase (если подключен), так и в LocalStorage.
+ * как в Supabase (если подключен и авторизован), так и в LocalStorage.
  */
-export async function clearAllDatabaseTables(): Promise<void> {
-  const client = getSupabaseClient();
+type DatabaseClient = {
+  from: (table: string) => any;
+  rpc?: (functionName: string, args?: Record<string, unknown>) => Promise<{ error?: unknown } | null | undefined>;
+  auth?: { getUser?: () => Promise<{ data?: { user?: { id: string } | null }; error?: unknown }> };
+};
 
+function requireSupabaseSuccess(operation: string, response: { error?: unknown } | null | undefined): void {
+  if (response?.error) throwDatabaseError(operation, response.error);
+}
+
+async function applyAtomicCloudSnapshot(
+  client: DatabaseClient,
+  snapshot: Record<string, unknown>,
+  operation: string,
+): Promise<void> {
+  if (!client.rpc) {
+    throw new DatabaseOperationError(`${operation}: отсутствует RPC restore_database_snapshot`);
+  }
+  const response = await client.rpc('restore_database_snapshot', { p_snapshot: snapshot });
+  if ((response?.error as { code?: string } | undefined)?.code === 'PGRST202') {
+    throw new Error('Облачное восстановление требует обновления базы. Данные и локальный кэш сохранены.');
+  }
+  requireSupabaseSuccess(operation, response);
+}
+
+function clearLocalDatabaseTables(): void {
+  if (typeof window === 'undefined') return;
+  writeLocalJson(STORAGE_KEYS.FILAMENTS, []);
+  writeLocalJson(STORAGE_KEYS.PRINTERS, []);
+  writeLocalJson(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS);
+  writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, []);
+  writeLocalJson(STORAGE_KEYS.ORDERS, []);
+  writeLocalJson(STORAGE_KEYS.COLLECTIONS, []);
+  writeLocalJson(STORAGE_KEYS.MONTHLY_GOALS, DEFAULT_MONTHLY_GOALS_CONFIG);
+  writeLocalJson(STORAGE_KEYS.SYNC_QUEUE, []);
+}
+
+function maintenanceDefaults(): DataBackupSnapshot {
+  return { filaments: [], printers: [], settings: DEFAULT_SETTINGS, savedCalculations: [], collections: [], orders: [],
+    monthlyGoals: DEFAULT_MONTHLY_GOALS_CONFIG };
+}
+
+export function exportCompleteDataBackup() {
+  return exportBusinessBackup(maintenanceDefaults());
+}
+
+function hasBusinessCache(): boolean {
+  return typeof window !== 'undefined' && window.localStorage.getItem(foundationStorageKey(getStorageScope())) !== null;
+}
+
+function maintenanceRows(snapshot: ParsedDataBackup): Record<string, unknown> {
+  return { printers: (snapshot.printers ?? []).map(item => toPrinterRow(item)),
+    filaments: (snapshot.filaments ?? []).map(item => toFilamentRow(item)),
+    settings: snapshot.settings ? [toSettingsRow(snapshot.settings)] : [],
+    collections: (snapshot.collections ?? []).map(item => toCollectionRow(item)),
+    saved_calculations: (snapshot.savedCalculations ?? []).map(item => ({ ...toSavedCalculationRow(item),
+      catalog_revision: item.catalog_revision ?? 0, catalog_archived: item.catalog_archived ?? false })),
+    orders: (snapshot.orders ?? []).map(item => ({ ...toOrderRow(item),
+      order_revision: item.order_revision ?? 0, order_archived: item.order_archived ?? false })),
+    monthly_goals: toMonthlyGoalRows(snapshot.monthlyGoals ?? DEFAULT_MONTHLY_GOALS_CONFIG) };
+}
+
+async function replaceModernSnapshot(snapshot: ParsedDataBackup, client: DatabaseClient | null): Promise<void> {
+  const scope = captureStorageScope();
+  await inventoryBrowserLock(foundationStorageKey(scope.owner), async () => {
+    scope.assertCurrent();
+    await replaceBusinessSnapshot(snapshot, maintenanceRows(snapshot), maintenanceDefaults(), client?.rpc ? { rpc: client.rpc.bind(client) } : null);
+  });
+}
+
+/** Legacy snapshots do not carry the inventory ledger. Never silently mix generations. */
+export function assertLegacyMaintenanceSafe(): void {
+  if (typeof window === 'undefined') return;
+  const loaded = loadFoundationState(window.localStorage, getStorageScope());
+  const state = loaded.state;
+  const pending = (state as typeof state & { pendingInventory?: unknown[] }).pendingInventory;
+  if (loaded.status !== 'ready' || state.variants.length || state.finishedBalances.length ||
+    state.projects.length || state.orderItems.length || state.manufacturers.length || state.materialTypes.length || state.materialLines.length
+    || state.legacyOrders?.length || pending?.length) {
+    throw new Error('Эта операция не поддерживает складскую историю. Данные сохранены; требуется полная резервная копия со складом.');
+  }
+}
+
+/** Clears cloud tables first, then makes local caches and the sync queue empty. */
+export async function clearAllDatabaseTablesWithClient(client: DatabaseClient | null): Promise<void> {
+  const scope = captureStorageScope();
+  if (hasBusinessCache()) {
+    const snapshot = parseDataBackup(createDataBackup(maintenanceDefaults(), emptyFoundationState(getStorageScope())), getStorageScope());
+    await replaceModernSnapshot(snapshot, client);
+    scope.assertCurrent();
+    return;
+  }
+  assertLegacyMaintenanceSafe();
   if (client) {
-    try {
-      // Удаляем из всех таблиц с учетом foreign keys (сначала зависимые)
-      await (client as any).from('monthly_goals').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      await (client as any).from('orders').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      await (client as any).from('saved_calculations').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      await (client as any).from('collections').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      await (client as any).from('settings').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      await (client as any).from('filaments').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      await (client as any).from('printers').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-    } catch (e) {
-      console.error('Ошибка при очистке таблиц Supabase:', e);
-    }
+    await applyAtomicCloudSnapshot(client, {
+      monthly_goals: [],
+      orders: [],
+      saved_calculations: [],
+      collections: [],
+      settings: [],
+      filaments: [],
+      printers: [],
+    }, 'атомарная очистка базы');
+    scope.assertCurrent();
   }
+  clearLocalDatabaseTables();
+}
 
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(DEFAULT_SETTINGS));
-    localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify([]));
-    localStorage.setItem(STORAGE_KEYS.MONTHLY_GOALS, JSON.stringify(DEFAULT_MONTHLY_GOALS_CONFIG));
-  }
+export async function clearAllDatabaseTables(): Promise<void> {
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  await clearAllDatabaseTablesWithClient(client);
+  scope.assertCurrent();
 }
 
 /**
  * Очищает все таблицы и заполняет базу случайно сгенерированными реалистичными данными.
  */
-export async function resetAndSeedDatabase(customSeed?: SeedDataResult): Promise<SeedDataResult> {
-  const seedData = customSeed || generateRandomSeedData();
+function writeSeedToLocalStorage(seedData: SeedDataResult): void {
+  if (typeof window === 'undefined') return;
+  writeLocalJson(STORAGE_KEYS.PRINTERS, seedData.printers);
+  writeLocalJson(STORAGE_KEYS.FILAMENTS, seedData.filaments);
+  writeLocalJson(STORAGE_KEYS.SETTINGS, seedData.settings);
+  writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, seedData.savedCalculations.map(withoutStlPayload));
+  writeLocalJson(STORAGE_KEYS.ORDERS, seedData.orders);
+  writeLocalJson(STORAGE_KEYS.COLLECTIONS, seedData.collections || []);
+  writeLocalJson(STORAGE_KEYS.MONTHLY_GOALS, DEFAULT_MONTHLY_GOALS_CONFIG);
+  writeLocalJson(STORAGE_KEYS.SYNC_QUEUE, []);
+}
 
-  // 1. Очищаем все таблицы
-  await clearAllDatabaseTables();
-
-  // 2. Записываем в LocalStorage
-  if (typeof window !== 'undefined') {
-    const safeCalcs = seedData.savedCalculations.map(({ stl_file_data, ...rest }) => rest);
-    localStorage.setItem(STORAGE_KEYS.PRINTERS, JSON.stringify(seedData.printers));
-    localStorage.setItem(STORAGE_KEYS.FILAMENTS, JSON.stringify(seedData.filaments));
-    localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(seedData.settings));
-    localStorage.setItem(STORAGE_KEYS.SAVED_CALCULATIONS, JSON.stringify(safeCalcs));
-    localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(seedData.orders));
-    localStorage.setItem(STORAGE_KEYS.COLLECTIONS, JSON.stringify(seedData.collections || []));
+/** Restores generated data without changing local caches until every cloud write has succeeded. */
+export async function resetAndSeedDatabaseWithClient(seedData: SeedDataResult, client: DatabaseClient | null): Promise<SeedDataResult> {
+  const scope = captureStorageScope();
+  if (hasBusinessCache()) {
+    const snapshot = parseDataBackup(createDataBackup({ ...seedData, collections: seedData.collections ?? [],
+      monthlyGoals: DEFAULT_MONTHLY_GOALS_CONFIG }));
+    await replaceModernSnapshot(snapshot, client);
+    scope.assertCurrent();
+    return seedData;
   }
-
-  // 3. Записываем в Supabase (если подключен)
-  const client = getSupabaseClient();
+  assertLegacyMaintenanceSafe();
   if (client) {
-    try {
-      if (seedData.printers.length > 0) {
-        await (client as any).from('printers').insert(seedData.printers);
-      }
-      if (seedData.filaments.length > 0) {
-        await (client as any).from('filaments').insert(seedData.filaments);
-      }
-      if (seedData.settings) {
-        await (client as any).from('settings').insert(seedData.settings);
-      }
-      if (seedData.collections && seedData.collections.length > 0) {
-        await (client as any).from('collections').insert(seedData.collections);
-      }
-      if (seedData.savedCalculations.length > 0) {
-        await (client as any).from('saved_calculations').insert(seedData.savedCalculations);
-      }
-      if (seedData.orders.length > 0) {
-        await (client as any).from('orders').insert(seedData.orders);
-      }
-    } catch (e) {
-      console.error('Ошибка вставки сгенерированных данных в Supabase:', e);
-    }
+    await applyAtomicCloudSnapshot(client, {
+      printers: seedData.printers.map(item => toPrinterRow(item)),
+      filaments: seedData.filaments.map(item => toFilamentRow(item)),
+      settings: [toSettingsRow(seedData.settings)],
+      collections: (seedData.collections || []).map(item => toCollectionRow(item)),
+      saved_calculations: seedData.savedCalculations.map(item => toSavedCalculationRow(item)),
+      orders: seedData.orders.map(item => toOrderRow(item)),
+      monthly_goals: [],
+    }, 'атомарная очистка и заполнение базы');
+    scope.assertCurrent();
   }
-
+  writeSeedToLocalStorage(seedData);
   return seedData;
+}
+
+export async function resetAndSeedDatabase(customSeed?: SeedDataResult): Promise<SeedDataResult> {
+  if (process.env.NODE_ENV !== 'development') throw new Error('Демо-данные доступны в режиме разработки.');
+  const scope = captureStorageScope();
+  const seedData = customSeed || generateRandomSeedData();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  return resetAndSeedDatabaseWithClient(seedData, client);
 }
 
 export const clearAllData = clearAllDatabaseTables;
@@ -1092,12 +1402,15 @@ export const DEFAULT_MONTHLY_GOALS_CONFIG: MonthlyGoalsConfig = {
 };
 
 export async function getMonthlyGoalsConfig(): Promise<MonthlyGoalsConfig> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
   if (client) {
     try {
       const { data, error } = await (client as any)
         .from('monthly_goals')
         .select('*');
+      scope.assertCurrent();
 
       if (!error && data) {
         let defaultGoal = 0;
@@ -1124,7 +1437,7 @@ export async function getMonthlyGoalsConfig(): Promise<MonthlyGoalsConfig> {
         return config;
       }
       console.warn('Ошибка получения целей из Supabase, используем кэш:', error);
-    } catch (e) {
+   } catch (e) {
       console.error('Ошибка соединения с Supabase при получении целей:', e);
     }
   }
@@ -1140,7 +1453,7 @@ export async function getMonthlyGoalsConfig(): Promise<MonthlyGoalsConfig> {
           monthlyGoals: parsed.monthlyGoals && typeof parsed.monthlyGoals === 'object' ? parsed.monthlyGoals : {},
         };
       }
-    } catch (err) {
+   } catch (err) {
       console.error('Ошибка чтения целей из localStorage:', err);
     }
   }
@@ -1158,18 +1471,20 @@ export function getCachedMonthlyGoalsConfig(): MonthlyGoalsConfig {
       targetType: 'profit',
       monthlyGoals: parsed.monthlyGoals && typeof parsed.monthlyGoals === 'object' ? parsed.monthlyGoals : {},
     };
-  } catch {
+ } catch {
     return DEFAULT_MONTHLY_GOALS_CONFIG;
   }
 }
 
 export async function saveMonthlyGoal(monthKey: string, targetAmount: number): Promise<void> {
+  const scope = captureStorageScope();
   const cleanAmount = Math.max(0, Number(targetAmount) || 0);
-  const client = getSupabaseClient();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
 
   if (client) {
     try {
-      await (client as any)
+      const { error } = await (client as any)
         .from('monthly_goals')
         .upsert(
           {
@@ -1179,9 +1494,26 @@ export async function saveMonthlyGoal(monthKey: string, targetAmount: number): P
           },
           { onConflict: 'user_id,month_key' }
         );
-    } catch (e) {
-      console.error('Ошибка сохранения цели в Supabase:', e);
+      scope.assertCurrent();
+      if (error) throwDatabaseError('сохранение месячной цели', error);
+      removeSyncOperation('monthly_goals', monthKey);
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
+      enqueueSyncOperation({
+        entity: 'monthly_goals',
+        action: 'upsert',
+        id: monthKey,
+        payload: { month_key: monthKey, target_amount: cleanAmount, updated_at: new Date().toISOString() },
+      });
     }
+  } else {
+    enqueueSyncOperation({
+      entity: 'monthly_goals',
+      action: 'upsert',
+      id: monthKey,
+      payload: { month_key: monthKey, target_amount: cleanAmount, updated_at: new Date().toISOString() },
+    });
   }
 
   if (typeof window !== 'undefined') {
@@ -1196,46 +1528,338 @@ export async function saveMonthlyGoal(monthKey: string, targetAmount: number): P
       }
       localStorage.setItem(STORAGE_KEYS.MONTHLY_GOALS, JSON.stringify(current));
       window.dispatchEvent(new Event('monthly_goals_updated'));
-    } catch (err) {
+   } catch (err) {
       console.error('Ошибка сохранения цели в localStorage:', err);
     }
   }
 }
 
 export async function saveMonthlyGoalsConfig(config: MonthlyGoalsConfig): Promise<void> {
-  const client = getSupabaseClient();
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  const rows = [
+    { month_key: 'default', target_amount: config.defaultGoal, updated_at: new Date().toISOString() },
+    ...Object.entries(config.monthlyGoals || {}).map(([monthKey, amount]) => ({
+      month_key: monthKey,
+      target_amount: amount,
+      updated_at: new Date().toISOString(),
+    })),
+  ];
 
   if (client) {
     try {
-      const rows = [
-        {
-          month_key: 'default',
-          target_amount: config.defaultGoal,
-          updated_at: new Date().toISOString(),
-        },
-        ...Object.entries(config.monthlyGoals || {}).map(([mKey, amt]) => ({
-          month_key: mKey,
-          target_amount: amt,
-          updated_at: new Date().toISOString(),
-        })),
-      ];
-
-      await (client as any)
+      const { error } = await (client as any)
         .from('monthly_goals')
         .upsert(rows, { onConflict: 'user_id,month_key' });
-    } catch (e) {
-      console.error('Ошибка сохранения конфигурации целей в Supabase:', e);
+      scope.assertCurrent();
+      if (error) throwDatabaseError('сохранение конфигурации целей', error);
+      rows.forEach(row => removeSyncOperation('monthly_goals', row.month_key));
+    } catch (error) {
+      scope.assertCurrent();
+      if (!isOfflineFailure(error)) throw error;
+      rows.forEach(row => enqueueSyncOperation({
+        entity: 'monthly_goals',
+        action: 'upsert',
+        id: row.month_key,
+        payload: row,
+      }));
     }
+  } else {
+    rows.forEach(row => enqueueSyncOperation({ entity: 'monthly_goals', action: 'upsert', id: row.month_key, payload: row }));
   }
 
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(STORAGE_KEYS.MONTHLY_GOALS, JSON.stringify(config));
       window.dispatchEvent(new Event('monthly_goals_updated'));
-    } catch (err) {
+   } catch (err) {
       console.error('Ошибка сохранения целей в localStorage:', err);
     }
   }
 }
 
+function toMonthlyGoalRows(config: MonthlyGoalsConfig) {
+  const updatedAt = new Date().toISOString();
+  return [
+    { month_key: 'default', target_amount: config.defaultGoal, updated_at: updatedAt },
+    ...Object.entries(config.monthlyGoals).map(([monthKey, amount]) => ({
+      month_key: monthKey,
+      target_amount: amount,
+      updated_at: updatedAt,
+    })),
+  ];
+}
 
+function toFilamentRow(item: Filament, userId?: string): Record<string, unknown> {
+  return {
+    id: item.id,
+    ...(userId ? { user_id: userId } : {}),
+    ...(item.created_at ? { created_at: item.created_at } : {}),
+    name: item.name,
+    weight_g: item.weight_g,
+    price: item.price,
+    ...(item.color !== undefined ? { color: item.color } : {}),
+  };
+}
+
+function toPrinterRow(item: Printer, userId?: string): Record<string, unknown> {
+  return {
+    id: item.id,
+    ...(userId ? { user_id: userId } : {}),
+    ...(item.created_at ? { created_at: item.created_at } : {}),
+    name: item.name,
+    power_w: item.power_w,
+    price: item.price,
+    lifespan_hours: item.lifespan_hours,
+    ...(item.color !== undefined ? { color: item.color } : {}),
+  };
+}
+
+function toSettingsRow(settings: Settings, userId?: string): Record<string, unknown> {
+  return {
+    ...(userId ? { user_id: userId } : {}),
+    ...(settings.updated_at ? { updated_at: settings.updated_at } : {}),
+    currency: settings.currency,
+    electricity_rate: settings.electricity_rate,
+    default_printer_id: settings.default_printer_id,
+    labor_rate_per_hour: settings.labor_rate_per_hour,
+    labor_time_minutes: settings.labor_time_minutes,
+    ...(settings.is_owner_labor_default !== undefined ? { is_owner_labor_default: settings.is_owner_labor_default } : {}),
+    ...(settings.is_labor_per_unit_default !== undefined ? { is_labor_per_unit_default: settings.is_labor_per_unit_default } : {}),
+    ...(settings.min_order_price !== undefined ? { min_order_price: settings.min_order_price } : {}),
+    ...(settings.enable_material_difficulty !== undefined ? { enable_material_difficulty: settings.enable_material_difficulty } : {}),
+    ...(settings.material_multipliers !== undefined ? { material_multipliers: settings.material_multipliers } : {}),
+    default_markup_percent: settings.default_markup_percent,
+    default_defect_percent: settings.default_defect_percent,
+    ...(settings.default_discount_percent !== undefined ? { default_discount_percent: settings.default_discount_percent } : {}),
+    ...(settings.default_urgency_percent !== undefined ? { default_urgency_percent: settings.default_urgency_percent } : {}),
+  };
+}
+
+function toCollectionRow(item: ProductCollection, userId?: string): Record<string, unknown> {
+  return {
+    id: item.id,
+    ...(userId ? { user_id: userId } : {}),
+    ...(item.created_at ? { created_at: item.created_at } : {}),
+    name: item.name,
+    ...(item.category !== undefined ? { category: item.category } : {}),
+    ...(item.tags !== undefined ? { tags: item.tags } : {}),
+    ...(item.description !== undefined ? { description: item.description } : {}),
+    ...(item.color !== undefined ? { color: item.color } : {}),
+  };
+}
+
+function toSavedCalculationRow(item: SavedCalculation, userId?: string): Record<string, unknown> {
+  const columns = [
+    'id', 'created_at', 'name', 'type', 'filament_name', 'filament_color', 'printer_name',
+    'weight_g', 'hours', 'minutes', 'quantity', 'base_cost', 'final_price', 'filament_id',
+    'printer_id', 'labor_minutes', 'labor_rate_per_hour', 'is_owner_labor', 'is_labor_per_unit',
+    'markup_percent', 'defect_percent', 'collection_id', 'collection_name', 'assembly_parts',
+    'assembly_hardware', 'assembly_electronics', 'assembly_labor_minutes', 'assembly_labor_cost', 'custom_cost_items',
+    'discount_percent', 'discount_amount', 'urgency_percent', 'urgency_amount', 'category', 'tags',
+    'stock_quantity', 'stl_url', 'stl_file_name', 'stl_file_data',
+    'catalog_revision', 'catalog_archived', 'calculation_snapshot', 'agreed_price',
+  ] as const;
+  const row = Object.fromEntries(columns.filter(column => item[column] !== undefined).map(column => [column, item[column]]));
+  if (userId) row.user_id = userId;
+  return row;
+}
+
+function toOrderRow(item: Order, userId?: string): Record<string, unknown> {
+  const columns = [
+    'id', 'created_at', 'order_number', 'date', 'type', 'title', 'quantity', 'base_amount',
+    'urgency_type', 'urgency_percent', 'urgency_amount', 'discount_type', 'discount_percent',
+    'discount_amount', 'amount', 'cost', 'cost_items', 'payments', 'payment', 'client', 'client_name',
+    'contact', 'contacts', 'deadline', 'status', 'notes', 'product_id', 'agreed_price', 'order_revision', 'order_archived',
+  ] as const;
+  const row = Object.fromEntries(columns.filter(column => item[column] !== undefined).map(column => [column, item[column]]));
+  if (userId) row.user_id = userId;
+  return row;
+}
+
+function toMonthlyGoalRowsForUser(config: MonthlyGoalsConfig, userId?: string): Record<string, unknown>[] {
+  return toMonthlyGoalRows(config).map(row => userId ? { ...row, user_id: userId } : row);
+}
+
+async function restoreCloudDatabaseSnapshot(client: DatabaseClient, snapshot: ParsedDataBackup): Promise<void> {
+  const payload: Record<string, unknown> = {};
+  if (snapshot.filaments !== undefined) payload.filaments = snapshot.filaments.map(item => toFilamentRow(item));
+  if (snapshot.printers !== undefined) payload.printers = snapshot.printers.map(item => toPrinterRow(item));
+  if (snapshot.settings !== undefined) payload.settings = snapshot.settings === null ? [] : [toSettingsRow(snapshot.settings)];
+  if (snapshot.collections !== undefined) payload.collections = snapshot.collections.map(item => toCollectionRow(item));
+  if (snapshot.savedCalculations !== undefined) {
+    payload.saved_calculations = snapshot.savedCalculations.map(item => toSavedCalculationRow(item));
+  }
+  if (snapshot.orders !== undefined) payload.orders = snapshot.orders.map(item => toOrderRow(item));
+  if (snapshot.monthlyGoals !== undefined) payload.monthly_goals = toMonthlyGoalRowsForUser(snapshot.monthlyGoals);
+  await applyAtomicCloudSnapshot(client, payload, 'атомарное восстановление снимка базы');
+}
+
+function writeRestoredSnapshotToLocalStorage(snapshot: ParsedDataBackup): void {
+  if (typeof window === 'undefined') return;
+  if (snapshot.filaments !== undefined) writeLocalJson(STORAGE_KEYS.FILAMENTS, snapshot.filaments);
+  if (snapshot.printers !== undefined) writeLocalJson(STORAGE_KEYS.PRINTERS, snapshot.printers);
+  if (snapshot.settings !== undefined) writeLocalJson(STORAGE_KEYS.SETTINGS, snapshot.settings);
+  if (snapshot.savedCalculations !== undefined) writeLocalJson(STORAGE_KEYS.SAVED_CALCULATIONS, snapshot.savedCalculations.map(withoutStlPayload));
+  if (snapshot.collections !== undefined) writeLocalJson(STORAGE_KEYS.COLLECTIONS, snapshot.collections);
+  // V1 did not contain orders or monthly goals: their absence preserves existing data.
+  if (snapshot.orders !== undefined) writeLocalJson(STORAGE_KEYS.ORDERS, snapshot.orders);
+  if (snapshot.monthlyGoals !== undefined) writeLocalJson(STORAGE_KEYS.MONTHLY_GOALS, snapshot.monthlyGoals);
+  writeLocalJson(STORAGE_KEYS.SYNC_QUEUE, []);
+}
+
+/** Validates the complete backup before touching cloud or local storage. */
+export async function restoreDatabaseSnapshotWithClient(input: unknown, client: DatabaseClient | null): Promise<ParsedDataBackup> {
+  const scope = captureStorageScope();
+  const snapshot = parseDataBackup(input, getStorageScope());
+  if (snapshot.version === 3) {
+    await replaceModernSnapshot(snapshot, client);
+    scope.assertCurrent();
+    return snapshot;
+  }
+  assertLegacyMaintenanceSafe();
+  if (client) await restoreCloudDatabaseSnapshot(client, snapshot);
+  scope.assertCurrent();
+  writeRestoredSnapshotToLocalStorage(snapshot);
+  return snapshot;
+}
+
+export async function restoreDatabaseSnapshot(snapshot: unknown): Promise<void> {
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  await restoreDatabaseSnapshotWithClient(snapshot, client);
+  scope.assertCurrent();
+}
+
+// ==========================================
+// OFFLINE-TO-ONLINE AUTO SYNCHRONIZATION API
+// ==========================================
+
+export interface SyncDataResult {
+  settings: Settings;
+  filaments: Filament[];
+  printers: Printer[];
+  savedCalculations: SavedCalculation[];
+  collections: ProductCollection[];
+  orders: Order[];
+  goals: MonthlyGoalsConfig;
+}
+
+/**
+ * Автоматическая фоновая синхронизация данных из локального хранилища в облако.
+ * Вызывается при восстановлении интернет-соединения.
+ */
+export async function syncLocalStorageToSupabase(): Promise<SyncDataResult | null> {
+  if (typeof window === 'undefined') return null;
+  const scope = captureStorageScope();
+  return inventoryBrowserLock(foundationStorageKey(scope.owner), async () => {
+    if (!scope.isCurrent()) return null;
+    return syncLegacyDataUnlocked();
+  });
+}
+
+/** Caller holds the inventory owner lock; never acquire it recursively here. */
+export async function drainLegacySyncQueue(): Promise<void> {
+  const scope = captureStorageScope();
+  const client = await getAuthenticatedSupabaseClient();
+  scope.assertCurrent();
+  if (!client || typeof window === 'undefined') throw new Error('Нет соединения для синхронизации прежней очереди.');
+    const { data: authData, error: authError } = await client.auth.getUser();
+    scope.assertCurrent();
+    if (authError || !authData.user) throwDatabaseError('авторизация синхронизации', authError);
+
+    // Реплицируем только реальные локальные изменения. Снимки кэша не отправляются
+    // целиком, поэтому устаревший браузер не может затереть свежие облачные данные.
+    const queue = readLocalJson<SyncOperation[]>(STORAGE_KEYS.SYNC_QUEUE, []);
+    if (queue.length === 0) return;
+    const { data: remote, error: snapshotError } = await client.rpc('business_inventory_snapshot');
+    scope.assertCurrent();
+    if (snapshotError) {
+      if (['PGRST202', 'PGRST205', '42P01'].includes(snapshotError.code ?? '')) {
+        throw new Error('Изменения сохранены на этом устройстве. Для безопасной синхронизации прежней очереди требуется SQL-миграция.');
+      }
+      throwDatabaseError('проверка поколения прежней очереди', snapshotError);
+    }
+    const local = loadFoundationState(maintenanceStorage(), getStorageScope());
+    if (local.status !== 'ready' || !isFoundationState(remote, getStorageScope()) || remote.user_id !== authData.user.id) {
+      throw new Error('Не удалось проверить полную локальную и серверную копию; прежняя очередь сохранена.');
+    }
+    const generation = remote.generation ?? 0;
+    if (generation !== (local.state.generation ?? 0) || queue.some(operation => (operation.generation ?? 0) !== generation)) {
+      throw new Error('BUSINESS_GENERATION_CONFLICT: база восстановлена на другом устройстве; прежняя очередь сохранена для восстановления.');
+    }
+    for (const operation of queue) {
+      let error: unknown = null;
+
+      if (operation.entity === 'orders') {
+        if (operation.action === 'delete') {
+          if (isUuid(operation.id)) {
+            ({ error } = await client.rpc('delete_orders_atomic', { p_ids: [operation.id] }));
+            scope.assertCurrent();
+          }
+        } else if (operation.payload) {
+          ({ error } = await client.rpc('save_order_with_inventory', { p_order: operation.payload }));
+          scope.assertCurrent();
+        }
+      } else {
+        // Preflight catches old caches; the RPC holds the restore lock and checks
+        // generation again, closing a reset between the read and this write.
+        const applyResource = (payload = operation.payload) => client.rpc('business_apply_legacy_resource', {
+          p_generation: operation.generation ?? 0, p_operation: { ...operation, payload },
+        });
+        ({ error } = await applyResource());
+        scope.assertCurrent();
+        if (error && operation.entity === 'saved_calculations' && isMissingColumnError(error, 'assembly_electronics')) {
+          console.warn('Колонка assembly_electronics отсутствует в Supabase при синхронизации очереди, синхронизируем без неё.');
+          const { assembly_electronics, ...payloadWithoutElectronics } = operation.payload!;
+          const retryRes = await applyResource(payloadWithoutElectronics);
+          scope.assertCurrent();
+          error = retryRes.error;
+        }
+      }
+
+      if (error) {
+        if (operation.entity === 'settings' && isMissingDiscountColumn(error)) continue;
+        if (typeof error === 'object' && ['PGRST202', 'PGRST205', '42P01'].includes(String((error as { code?: string }).code))) {
+          throw new Error('Изменения сохранены на этом устройстве. Для безопасной синхронизации прежней очереди требуется SQL-миграция.');
+        }
+        throwDatabaseError(`синхронизация ${operation.entity}/${operation.action}`, error);
+      }
+      removeSyncOperation(operation.entity, operation.id);
+    }
+}
+
+async function syncLegacyDataUnlocked(): Promise<SyncDataResult | null> {
+  const scope = captureStorageScope();
+  try {
+    await drainLegacySyncQueue();
+    scope.assertCurrent();
+
+    // После подтверждения журнала облако становится источником актуального снимка.
+    const [cloudSettings, cloudFilaments, cloudPrinters, cloudCalcs, cloudCollections, cloudOrders, cloudGoals] = await Promise.all([
+      getSettings(),
+      getFilaments(),
+      getPrinters(),
+      getSavedCalculations(),
+      getCollections(),
+      getOrders(),
+      getMonthlyGoalsConfig(),
+    ]);
+    scope.assertCurrent();
+
+    return {
+      settings: cloudSettings,
+      filaments: cloudFilaments,
+      printers: cloudPrinters,
+      savedCalculations: cloudCalcs,
+      collections: cloudCollections,
+      orders: cloudOrders,
+      goals: cloudGoals,
+    };
+ } catch (err) {
+    console.error('Ошибка в syncLocalStorageToSupabase:', err);
+    return null;
+  }
+}

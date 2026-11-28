@@ -1,0 +1,76 @@
+- main:
+  - link "Открыть профиль":
+    - /url: /settings?section=profile
+    - text: K Kumo Администратор
+  - button "Меню пользователя"
+  - navigation:
+    - link "Заказы":
+      - /url: /orders
+    - link "Статистика":
+      - /url: /stats
+    - link "Калькулятор":
+      - /url: /calculator
+    - link "Товары":
+      - /url: /products
+    - link "Филаменты":
+      - /url: /filaments
+    - link "Принтеры":
+      - /url: /printers
+    - link "Мастерская":
+      - /url: /workshop
+  - region "Панель администратора":
+    - button "Перейти на главную"
+    - button "Свернуть рабочую область" [disabled]
+    - button "Развернуть рабочую область"
+    - text: KUMO-CRM // АДМИН-ПАНЕЛЬ COMPACT
+    - button "[ Обновить ]"
+    - button "[ Создать ключ ]"
+    - paragraph: ADMIN WORKSPACE
+    - text: LOCAL MODE
+    - heading "Управление доступом по понятным сценариям" [level=2]
+    - paragraph: Выберите слева ключи, пользователей или состояние системы — остальные блоки не будут мешать.
+    - paragraph: ТЕКУЩАЯ СЕССИЯ
+    - paragraph: Kumo
+    - paragraph: ADMINISTRATOR
+    - navigation "Разделы администрирования":
+      - paragraph: ACCESS CONTROL
+      - paragraph: Управляйте доступом по одному сценарию за раз.
+      - button "Ключи доступа 0 Приглашения и одноразовый доступ"
+      - button "Пользователи 0 Учетные записи и роли"
+      - button "Состояние системы Состояние подключения и ограничения"
+    - region "Ключи для регистрации":
+      - paragraph: ACCESS KEYS
+      - heading "Ключи для регистрации" [level=2]
+      - paragraph: Создавайте приглашения, проверяйте срок действия и удаляйте больше не нужные ключи.
+      - paragraph: Свободные
+      - paragraph: "0"
+      - paragraph: можно выдать
+      - text: "Свободные Количество: 0 Статус: можно выдать"
+      - paragraph: Использованы
+      - paragraph: "0"
+      - paragraph: аккаунты созданы
+      - text: "Использованы Количество: 0 Статус: аккаунты созданы"
+      - paragraph: Истекли
+      - paragraph: "0"
+      - paragraph: не действуют
+      - text: "Истекли Количество: 0 Статус: не действуют"
+      - textbox "Поиск ключа":
+        - /placeholder: Ключ, заметка, email...
+      - combobox: Все ключи
+      - button "[ Экспорт действующих ]"
+      - table:
+        - rowgroup:
+          - row "Ключ Статус Роль Заметка Получатель Срок Действия":
+            - columnheader "Ключ"
+            - columnheader "Статус"
+            - columnheader "Роль"
+            - columnheader "Заметка"
+            - columnheader "Получатель"
+            - columnheader "Срок"
+            - columnheader "Действия"
+        - rowgroup:
+          - row "[ КЛЮЧИ НЕ НАЙДЕНЫ ]":
+            - cell "[ КЛЮЧИ НЕ НАЙДЕНЫ ]"
+    - text: "DATABASE: OFFLINE • VIEW: COMPACT RECORDS: 0/0"
+- contentinfo: "KUMO CRM · ADMIN RUNTIME v2.4 ACCESS: ADMINISTRATOR · SECURE AUTH"
+- alert
